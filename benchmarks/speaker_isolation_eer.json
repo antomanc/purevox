@@ -1,0 +1,11 @@
+{
+  "n_val_speakers": 51,
+  "encoder_eer_clean_clean_pct": 8.58,
+  "encoder_eer_noisy_clean_pct": 8.09,
+  "counterfactual_triples": 60,
+  "enrolled_target_sisdr_db": 0.82,
+  "blind_2spk_sisdr_db": -0.48,
+  "enrolled_gain_over_blind_db": 1.3,
+  "enrolled_fg_level_delta_db": -8.28,
+  "wrong_speaker_rejection_db": -17.84
+}

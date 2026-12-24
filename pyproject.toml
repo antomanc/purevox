@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voxpure"
+version = "0.1.0"
+description = "Open-source ultra-low-latency 48 kHz primary-voice isolation and universal speech enhancement"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "soundfile>=0.12",
+    "pyyaml>=6.0",
+    "tqdm>=4.66",
+    "rich>=13.7",
+    "onnx>=1.16",
+    "onnxruntime>=1.18",
+]
+
+[project.scripts]
+voxpure-record = "voxpure.eval.recorder:main"
+voxpure-session = "voxpure.eval.session:main"
+voxpure-eval = "voxpure.eval.benchmark:main"
+voxpure-index = "voxpure.data.indexer:main"
+voxpure-train = "voxpure.train.train_v1:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,9 @@
+{
+  "mode": "encoder",
+  "onnx_path": "PureVox-V4/models/voxpure_v4_speaker_encoder.onnx",
+  "size_mb": 5.858,
+  "params": 1181552,
+  "max_emb_diff": 5.662441253662109e-07,
+  "cosine_sim": 1.0000001192092896,
+  "cpu_1core_3s_ms": 9.203399997204542
+}

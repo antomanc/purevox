@@ -1,0 +1,13 @@
+{
+  "mode": "blind",
+  "onnx_path": "PureVox-V4/models/voxpure_v4_blind_step.onnx",
+  "size_mb": 6.572,
+  "params": 1661468,
+  "max_spec_diff": 9.5367431640625e-07,
+  "max_vad_diff": 2.1457672119140625e-06,
+  "e2e_wav_parity": 5.3181793191470206e-08,
+  "cpu_1core_mean_ms": 0.4693895209608232,
+  "cpu_1core_p50_ms": 0.42367700007162057,
+  "cpu_1core_p99_ms": 0.671689801820321,
+  "rtf_1core": 0.04693895209608232
+}

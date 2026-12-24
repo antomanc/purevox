@@ -1,0 +1,13 @@
+{
+  "mode": "enrolled",
+  "onnx_path": "PureVox-V4/models/voxpure_v4_enrolled_step.onnx",
+  "size_mb": 7.014,
+  "params": 1693244,
+  "max_spec_diff": 2.384185791015625e-06,
+  "max_vad_diff": 4.291534423828125e-06,
+  "e2e_wav_parity": 1.5148543752729893e-08,
+  "cpu_1core_mean_ms": 0.4566011158443105,
+  "cpu_1core_p50_ms": 0.45597699499921873,
+  "cpu_1core_p99_ms": 0.4771351041563321,
+  "rtf_1core": 0.04566011158443105
+}

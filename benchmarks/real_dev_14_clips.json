@@ -1,0 +1,815 @@
+{
+  "note": "Real-mic recordings (Apple USB-C 3.5mm + Sony PS3 Eye USB) used as development recordings during model tuning; enrollment uses strictly held-out 20261222_164626_clean_speech.wav (never 20261222_164626_bg_voice_tv.wav).",
+  "summary": {
+    "raw": {
+      "apple_ovrl": 2.785,
+      "apple_sig": 3.5050000000000003,
+      "apple_bak": 3.183333333333333,
+      "apple_sil_db": -42.5,
+      "apple_hum50_db": -50.8,
+      "ps3_ovrl": 2.77,
+      "ps3_sig": 3.1483333333333334,
+      "ps3_bak": 3.7999999999999994,
+      "ps3_sil_db": -83.9,
+      "ps3_hum50_db": -149.2,
+      "apple_bg_tv_db": -29.296759948251704,
+      "apple_fg_tv_db": -21.637471327677478,
+      "apple_laugh_db": -15.326833338095637,
+      "apple_s_init_db": -41.44199308273561,
+      "ps3_bg_tv_db": -25.647903778547704,
+      "ps3_fg_tv_db": -21.512646227498227,
+      "ps3_clean1_db": -22.285956271199467,
+      "ps3_knocks_rec_db": -21.7470178861681,
+      "ps3_sassi_db": -25.995625792628857,
+      "ps3_laugh_db": -22.129882904884628
+    },
+    "rnnoise": {
+      "apple_ovrl": 2.9583333333333335,
+      "apple_sig": 3.4633333333333334,
+      "apple_bak": 3.6216666666666666,
+      "apple_sil_db": -68.9,
+      "apple_hum50_db": -82.0,
+      "ps3_ovrl": 2.8666666666666667,
+      "ps3_sig": 3.1966666666666668,
+      "ps3_bak": 3.9083333333333328,
+      "ps3_sil_db": -83.8,
+      "ps3_hum50_db": -149.0,
+      "apple_bg_tv_db": -41.45164279863691,
+      "apple_fg_tv_db": -27.828466652569915,
+      "apple_laugh_db": -22.49459186366074,
+      "apple_s_init_db": -54.851763698600664,
+      "ps3_bg_tv_db": -29.2725098710627,
+      "ps3_fg_tv_db": -30.576890535789826,
+      "ps3_clean1_db": -22.444632255104608,
+      "ps3_knocks_rec_db": -24.139058379072438,
+      "ps3_sassi_db": -26.40589986030795,
+      "ps3_laugh_db": -24.58204577037824
+    },
+    "deepfilternet3": {
+      "apple_ovrl": 3.2449999999999997,
+      "apple_sig": 3.5,
+      "apple_bak": 4.095,
+      "apple_sil_db": -48.3,
+      "apple_hum50_db": -73.0,
+      "ps3_ovrl": 2.921666666666667,
+      "ps3_sig": 3.2383333333333333,
+      "ps3_bak": 3.918333333333333,
+      "ps3_sil_db": -100.0,
+      "ps3_hum50_db": -200.0,
+      "apple_bg_tv_db": -35.92997288095228,
+      "apple_fg_tv_db": -23.902982850275713,
+      "apple_laugh_db": -16.087607951894903,
+      "apple_s_init_db": -45.98179335767324,
+      "ps3_bg_tv_db": -32.0319666267624,
+      "ps3_fg_tv_db": -29.122346977045,
+      "ps3_clean1_db": -26.74436047067152,
+      "ps3_knocks_rec_db": -25.682164058946768,
+      "ps3_sassi_db": -26.82891163311978,
+      "ps3_laugh_db": -25.927924174546135
+    },
+    "purevox_v4_blind": {
+      "apple_ovrl": 3.16,
+      "apple_sig": 3.4150000000000005,
+      "apple_bak": 4.071666666666666,
+      "apple_sil_db": -65.5,
+      "apple_hum50_db": -100.7,
+      "ps3_ovrl": 2.9,
+      "ps3_sig": 3.2183333333333333,
+      "ps3_bak": 3.9250000000000003,
+      "ps3_sil_db": -84.7,
+      "ps3_hum50_db": -150.6,
+      "apple_bg_tv_db": -30.960131380079705,
+      "apple_fg_tv_db": -22.73917827200129,
+      "apple_laugh_db": -22.957019618895565,
+      "apple_s_init_db": -62.32455921639874,
+      "ps3_bg_tv_db": -27.186345724108136,
+      "ps3_fg_tv_db": -24.058121668798,
+      "ps3_clean1_db": -22.38392023413345,
+      "ps3_knocks_rec_db": -24.161416938031152,
+      "ps3_sassi_db": -26.000654410678955,
+      "ps3_laugh_db": -24.895133749669327
+    },
+    "purevox_v4_enrolled_same_mic": {
+      "apple_ovrl": 3.013333333333333,
+      "apple_sig": 3.2900000000000005,
+      "apple_bak": 4.006666666666667,
+      "apple_sil_db": -73.6,
+      "apple_hum50_db": -107.5,
+      "ps3_ovrl": 2.733333333333334,
+      "ps3_sig": 3.0083333333333333,
+      "ps3_bak": 3.9949999999999997,
+      "ps3_sil_db": -100.0,
+      "ps3_hum50_db": -191.8,
+      "apple_bg_tv_db": -59.730796413101004,
+      "apple_fg_tv_db": -26.438103217270033,
+      "apple_laugh_db": -19.567258644549682,
+      "apple_s_init_db": -62.78412033136847,
+      "ps3_bg_tv_db": -42.06242246674051,
+      "ps3_fg_tv_db": -27.374387431698842,
+      "ps3_clean1_db": -24.35222471713679,
+      "ps3_knocks_rec_db": -22.44037850303517,
+      "ps3_sassi_db": -26.692473151679405,
+      "ps3_laugh_db": -22.93679508479545
+    },
+    "purevox_v4_enrolled_cross_mic": {
+      "apple_ovrl": 3.026666666666667,
+      "apple_sig": 3.3249999999999997,
+      "apple_bak": 3.981666666666667,
+      "apple_sil_db": -72.3,
+      "apple_hum50_db": -105.9,
+      "ps3_ovrl": 2.7116666666666664,
+      "ps3_sig": 2.983333333333334,
+      "ps3_bak": 4.010000000000001,
+      "ps3_sil_db": -100.0,
+      "ps3_hum50_db": -191.3,
+      "apple_bg_tv_db": -57.04788426556607,
+      "apple_fg_tv_db": -26.32582601998735,
+      "apple_laugh_db": -19.18341920099388,
+      "apple_s_init_db": -60.82646827108425,
+      "ps3_bg_tv_db": -44.000688165655106,
+      "ps3_fg_tv_db": -27.91626148621143,
+      "ps3_clean1_db": -24.594093767844964,
+      "ps3_knocks_rec_db": -22.54194333308092,
+      "ps3_sassi_db": -26.685938121127336,
+      "ps3_laugh_db": -22.942203305029278
+    }
+  },
+  "per_clip": {
+    "apple_usbc_35mm/20261222_164626_bg_voice_tv.wav": {
+      "raw": {
+        "sig": 3.46,
+        "bak": 2.54,
+        "ovrl": 2.42,
+        "rms_dbfs": -23.0,
+        "hum50_abs_dbfs": -51.2,
+        "apple_bg_tv_db": -29.296759948251704,
+        "apple_fg_tv_db": -21.637471327677478
+      },
+      "rnnoise": {
+        "sig": 3.34,
+        "bak": 2.78,
+        "ovrl": 2.45,
+        "rms_dbfs": -29.8,
+        "hum50_abs_dbfs": -74.0,
+        "apple_bg_tv_db": -41.45164279863691,
+        "apple_fg_tv_db": -27.828466652569915
+      },
+      "deepfilternet3": {
+        "sig": 3.36,
+        "bak": 3.89,
+        "ovrl": 3.0,
+        "rms_dbfs": -25.8,
+        "hum50_abs_dbfs": -67.4,
+        "apple_bg_tv_db": -35.92997288095228,
+        "apple_fg_tv_db": -23.902982850275713
+      },
+      "purevox_v4_blind": {
+        "sig": 3.25,
+        "bak": 3.87,
+        "ovrl": 2.91,
+        "rms_dbfs": -24.1,
+        "hum50_abs_dbfs": -62.9,
+        "apple_bg_tv_db": -30.960131380079705,
+        "apple_fg_tv_db": -22.73917827200129
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.71,
+        "bak": 3.57,
+        "ovrl": 2.35,
+        "rms_dbfs": -28.1,
+        "hum50_abs_dbfs": -60.6,
+        "apple_bg_tv_db": -59.730796413101004,
+        "apple_fg_tv_db": -26.438103217270033
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.87,
+        "bak": 3.47,
+        "ovrl": 2.43,
+        "rms_dbfs": -28.0,
+        "hum50_abs_dbfs": -60.3,
+        "apple_bg_tv_db": -57.04788426556607,
+        "apple_fg_tv_db": -26.32582601998735
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_clean_speech.wav": {
+      "raw": {
+        "sig": 3.55,
+        "bak": 3.55,
+        "ovrl": 3.0,
+        "rms_dbfs": -24.5,
+        "hum50_abs_dbfs": -50.7
+      },
+      "rnnoise": {
+        "sig": 3.6,
+        "bak": 3.99,
+        "ovrl": 3.28,
+        "rms_dbfs": -24.6,
+        "hum50_abs_dbfs": -57.9
+      },
+      "deepfilternet3": {
+        "sig": 3.64,
+        "bak": 4.19,
+        "ovrl": 3.43,
+        "rms_dbfs": -26.2,
+        "hum50_abs_dbfs": -66.5
+      },
+      "purevox_v4_blind": {
+        "sig": 3.55,
+        "bak": 4.16,
+        "ovrl": 3.34,
+        "rms_dbfs": -24.8,
+        "hum50_abs_dbfs": -64.9
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.46,
+        "bak": 4.08,
+        "ovrl": 3.21,
+        "rms_dbfs": -28.1,
+        "hum50_abs_dbfs": -59.0
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.48,
+        "bak": 4.09,
+        "ovrl": 3.22,
+        "rms_dbfs": -27.9,
+        "hum50_abs_dbfs": -58.3
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_impulsive_knocks.wav": {
+      "raw": {
+        "sig": 3.49,
+        "bak": 2.76,
+        "ovrl": 2.58,
+        "rms_dbfs": -22.4,
+        "hum50_abs_dbfs": -50.1
+      },
+      "rnnoise": {
+        "sig": 3.46,
+        "bak": 3.35,
+        "ovrl": 2.81,
+        "rms_dbfs": -24.8,
+        "hum50_abs_dbfs": -56.8
+      },
+      "deepfilternet3": {
+        "sig": 3.65,
+        "bak": 4.22,
+        "ovrl": 3.46,
+        "rms_dbfs": -26.0,
+        "hum50_abs_dbfs": -69.7
+      },
+      "purevox_v4_blind": {
+        "sig": 3.53,
+        "bak": 4.21,
+        "ovrl": 3.33,
+        "rms_dbfs": -25.5,
+        "hum50_abs_dbfs": -65.2
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.33,
+        "bak": 4.04,
+        "ovrl": 3.05,
+        "rms_dbfs": -30.0,
+        "hum50_abs_dbfs": -61.3
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.33,
+        "bak": 4.03,
+        "ovrl": 3.04,
+        "rms_dbfs": -29.8,
+        "hum50_abs_dbfs": -60.8
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_keyboard_mouse.wav": {
+      "raw": {
+        "sig": 3.62,
+        "bak": 2.85,
+        "ovrl": 2.68,
+        "rms_dbfs": -24.4,
+        "hum50_abs_dbfs": -51.1
+      },
+      "rnnoise": {
+        "sig": 3.39,
+        "bak": 3.7,
+        "ovrl": 2.91,
+        "rms_dbfs": -24.6,
+        "hum50_abs_dbfs": -58.0
+      },
+      "deepfilternet3": {
+        "sig": 3.43,
+        "bak": 4.13,
+        "ovrl": 3.2,
+        "rms_dbfs": -24.7,
+        "hum50_abs_dbfs": -64.1
+      },
+      "purevox_v4_blind": {
+        "sig": 3.26,
+        "bak": 4.05,
+        "ovrl": 3.01,
+        "rms_dbfs": -24.8,
+        "hum50_abs_dbfs": -69.3
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.39,
+        "bak": 4.17,
+        "ovrl": 3.14,
+        "rms_dbfs": -27.5,
+        "hum50_abs_dbfs": -60.5
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.4,
+        "bak": 4.16,
+        "ovrl": 3.14,
+        "rms_dbfs": -27.4,
+        "hum50_abs_dbfs": -60.0
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_loud_plosives.wav": {
+      "raw": {
+        "sig": 3.3,
+        "bak": 3.69,
+        "ovrl": 2.87,
+        "rms_dbfs": -19.3,
+        "hum50_abs_dbfs": -51.3
+      },
+      "rnnoise": {
+        "sig": 3.39,
+        "bak": 3.97,
+        "ovrl": 3.07,
+        "rms_dbfs": -19.3,
+        "hum50_abs_dbfs": -59.8
+      },
+      "deepfilternet3": {
+        "sig": 3.34,
+        "bak": 4.0,
+        "ovrl": 3.05,
+        "rms_dbfs": -19.5,
+        "hum50_abs_dbfs": -52.7
+      },
+      "purevox_v4_blind": {
+        "sig": 3.33,
+        "bak": 4.04,
+        "ovrl": 3.07,
+        "rms_dbfs": -19.3,
+        "hum50_abs_dbfs": -59.9
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.41,
+        "bak": 4.12,
+        "ovrl": 3.18,
+        "rms_dbfs": -23.2,
+        "hum50_abs_dbfs": -61.0
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.42,
+        "bak": 4.12,
+        "ovrl": 3.18,
+        "rms_dbfs": -23.0,
+        "hum50_abs_dbfs": -60.7
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_room_silence.wav": {
+      "raw": {
+        "sig": 1.86,
+        "bak": 3.21,
+        "ovrl": 1.52,
+        "rms_dbfs": -42.5,
+        "hum50_abs_dbfs": -50.8
+      },
+      "rnnoise": {
+        "sig": 2.44,
+        "bak": 3.8,
+        "ovrl": 2.04,
+        "rms_dbfs": -68.9,
+        "hum50_abs_dbfs": -82.0
+      },
+      "deepfilternet3": {
+        "sig": 2.16,
+        "bak": 3.84,
+        "ovrl": 1.83,
+        "rms_dbfs": -48.3,
+        "hum50_abs_dbfs": -73.0
+      },
+      "purevox_v4_blind": {
+        "sig": 2.45,
+        "bak": 3.92,
+        "ovrl": 2.0,
+        "rms_dbfs": -65.5,
+        "hum50_abs_dbfs": -100.7
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.78,
+        "bak": 4.09,
+        "ovrl": 2.22,
+        "rms_dbfs": -73.6,
+        "hum50_abs_dbfs": -107.5
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.77,
+        "bak": 4.08,
+        "ovrl": 2.21,
+        "rms_dbfs": -72.3,
+        "hum50_abs_dbfs": -105.9
+      }
+    },
+    "apple_usbc_35mm/20261222_164626_whisper_laugh.wav": {
+      "raw": {
+        "sig": 3.61,
+        "bak": 3.71,
+        "ovrl": 3.16,
+        "rms_dbfs": -23.5,
+        "hum50_abs_dbfs": -51.6,
+        "apple_laugh_db": -15.326833338095637,
+        "apple_s_init_db": -41.44199308273561
+      },
+      "rnnoise": {
+        "sig": 3.6,
+        "bak": 3.94,
+        "ovrl": 3.23,
+        "rms_dbfs": -27.7,
+        "hum50_abs_dbfs": -64.7,
+        "apple_laugh_db": -22.49459186366074,
+        "apple_s_init_db": -54.851763698600664
+      },
+      "deepfilternet3": {
+        "sig": 3.58,
+        "bak": 4.14,
+        "ovrl": 3.33,
+        "rms_dbfs": -24.4,
+        "hum50_abs_dbfs": -61.7,
+        "apple_laugh_db": -16.087607951894903,
+        "apple_s_init_db": -45.98179335767324
+      },
+      "purevox_v4_blind": {
+        "sig": 3.57,
+        "bak": 4.1,
+        "ovrl": 3.3,
+        "rms_dbfs": -27.1,
+        "hum50_abs_dbfs": -66.7,
+        "apple_laugh_db": -22.957019618895565,
+        "apple_s_init_db": -62.32455921639874
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.44,
+        "bak": 4.06,
+        "ovrl": 3.15,
+        "rms_dbfs": -27.1,
+        "hum50_abs_dbfs": -60.3,
+        "apple_laugh_db": -19.567258644549682,
+        "apple_s_init_db": -62.78412033136847
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.45,
+        "bak": 4.02,
+        "ovrl": 3.15,
+        "rms_dbfs": -26.9,
+        "hum50_abs_dbfs": -59.8,
+        "apple_laugh_db": -19.18341920099388,
+        "apple_s_init_db": -60.82646827108425
+      }
+    },
+    "ps3_eye/20261222_164626_bg_voice_tv.wav": {
+      "raw": {
+        "sig": 3.23,
+        "bak": 2.48,
+        "ovrl": 2.22,
+        "rms_dbfs": -22.7,
+        "hum50_abs_dbfs": -95.5,
+        "ps3_bg_tv_db": -25.647903778547704,
+        "ps3_fg_tv_db": -21.512646227498227
+      },
+      "rnnoise": {
+        "sig": 3.2,
+        "bak": 2.98,
+        "ovrl": 2.47,
+        "rms_dbfs": -30.6,
+        "hum50_abs_dbfs": -97.3,
+        "ps3_bg_tv_db": -29.2725098710627,
+        "ps3_fg_tv_db": -30.576890535789826
+      },
+      "deepfilternet3": {
+        "sig": 2.99,
+        "bak": 3.18,
+        "ovrl": 2.4,
+        "rms_dbfs": -30.0,
+        "hum50_abs_dbfs": -103.4,
+        "ps3_bg_tv_db": -32.0319666267624,
+        "ps3_fg_tv_db": -29.122346977045
+      },
+      "purevox_v4_blind": {
+        "sig": 3.12,
+        "bak": 2.94,
+        "ovrl": 2.4,
+        "rms_dbfs": -25.1,
+        "hum50_abs_dbfs": -90.9,
+        "ps3_bg_tv_db": -27.186345724108136,
+        "ps3_fg_tv_db": -24.058121668798
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.5,
+        "bak": 3.51,
+        "ovrl": 2.1,
+        "rms_dbfs": -29.7,
+        "hum50_abs_dbfs": -102.9,
+        "ps3_bg_tv_db": -42.06242246674051,
+        "ps3_fg_tv_db": -27.374387431698842
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.42,
+        "bak": 3.58,
+        "ovrl": 2.05,
+        "rms_dbfs": -30.3,
+        "hum50_abs_dbfs": -106.1,
+        "ps3_bg_tv_db": -44.000688165655106,
+        "ps3_fg_tv_db": -27.91626148621143
+      }
+    },
+    "ps3_eye/20261222_164626_clean_speech.wav": {
+      "raw": {
+        "sig": 3.23,
+        "bak": 4.1,
+        "ovrl": 2.98,
+        "rms_dbfs": -26.5,
+        "hum50_abs_dbfs": -92.6,
+        "ps3_clean1_db": -22.285956271199467
+      },
+      "rnnoise": {
+        "sig": 3.34,
+        "bak": 4.14,
+        "ovrl": 3.08,
+        "rms_dbfs": -26.8,
+        "hum50_abs_dbfs": -96.4,
+        "ps3_clean1_db": -22.444632255104608
+      },
+      "deepfilternet3": {
+        "sig": 3.35,
+        "bak": 4.05,
+        "ovrl": 3.06,
+        "rms_dbfs": -29.1,
+        "hum50_abs_dbfs": -95.2,
+        "ps3_clean1_db": -26.74436047067152
+      },
+      "purevox_v4_blind": {
+        "sig": 3.26,
+        "bak": 4.11,
+        "ovrl": 3.01,
+        "rms_dbfs": -26.7,
+        "hum50_abs_dbfs": -94.8,
+        "ps3_clean1_db": -22.38392023413345
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.06,
+        "bak": 4.09,
+        "ovrl": 2.8,
+        "rms_dbfs": -28.6,
+        "hum50_abs_dbfs": -96.9,
+        "ps3_clean1_db": -24.35222471713679
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.03,
+        "bak": 4.09,
+        "ovrl": 2.76,
+        "rms_dbfs": -29.0,
+        "hum50_abs_dbfs": -98.3,
+        "ps3_clean1_db": -24.594093767844964
+      }
+    },
+    "ps3_eye/20261222_164626_impulsive_knocks.wav": {
+      "raw": {
+        "sig": 2.88,
+        "bak": 3.93,
+        "ovrl": 2.61,
+        "rms_dbfs": -24.5,
+        "hum50_abs_dbfs": -69.2,
+        "ps3_knocks_rec_db": -21.7470178861681
+      },
+      "rnnoise": {
+        "sig": 2.75,
+        "bak": 4.02,
+        "ovrl": 2.53,
+        "rms_dbfs": -25.2,
+        "hum50_abs_dbfs": -82.0,
+        "ps3_knocks_rec_db": -24.139058379072438
+      },
+      "deepfilternet3": {
+        "sig": 3.07,
+        "bak": 3.97,
+        "ovrl": 2.78,
+        "rms_dbfs": -27.1,
+        "hum50_abs_dbfs": -75.2,
+        "ps3_knocks_rec_db": -25.682164058946768
+      },
+      "purevox_v4_blind": {
+        "sig": 2.97,
+        "bak": 4.1,
+        "ovrl": 2.77,
+        "rms_dbfs": -26.0,
+        "hum50_abs_dbfs": -74.9,
+        "ps3_knocks_rec_db": -24.161416938031152
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.83,
+        "bak": 3.96,
+        "ovrl": 2.55,
+        "rms_dbfs": -26.4,
+        "hum50_abs_dbfs": -70.3,
+        "ps3_knocks_rec_db": -22.44037850303517
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.85,
+        "bak": 3.97,
+        "ovrl": 2.57,
+        "rms_dbfs": -26.8,
+        "hum50_abs_dbfs": -70.9,
+        "ps3_knocks_rec_db": -22.54194333308092
+      }
+    },
+    "ps3_eye/20261222_164626_keyboard_mouse.wav": {
+      "raw": {
+        "sig": 2.88,
+        "bak": 4.02,
+        "ovrl": 2.64,
+        "rms_dbfs": -24.8,
+        "hum50_abs_dbfs": -91.3
+      },
+      "rnnoise": {
+        "sig": 3.09,
+        "bak": 4.03,
+        "ovrl": 2.83,
+        "rms_dbfs": -26.0,
+        "hum50_abs_dbfs": -93.1
+      },
+      "deepfilternet3": {
+        "sig": 3.19,
+        "bak": 4.01,
+        "ovrl": 2.92,
+        "rms_dbfs": -25.6,
+        "hum50_abs_dbfs": -90.8
+      },
+      "purevox_v4_blind": {
+        "sig": 3.1,
+        "bak": 4.07,
+        "ovrl": 2.85,
+        "rms_dbfs": -25.3,
+        "hum50_abs_dbfs": -92.3
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.86,
+        "bak": 4.05,
+        "ovrl": 2.62,
+        "rms_dbfs": -27.0,
+        "hum50_abs_dbfs": -90.1
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.79,
+        "bak": 4.07,
+        "ovrl": 2.56,
+        "rms_dbfs": -27.4,
+        "hum50_abs_dbfs": -89.2
+      }
+    },
+    "ps3_eye/20261222_164626_loud_plosives.wav": {
+      "raw": {
+        "sig": 3.41,
+        "bak": 4.17,
+        "ovrl": 3.18,
+        "rms_dbfs": -24.9,
+        "hum50_abs_dbfs": -86.2
+      },
+      "rnnoise": {
+        "sig": 3.42,
+        "bak": 4.17,
+        "ovrl": 3.2,
+        "rms_dbfs": -25.5,
+        "hum50_abs_dbfs": -87.5
+      },
+      "deepfilternet3": {
+        "sig": 3.5,
+        "bak": 4.2,
+        "ovrl": 3.3,
+        "rms_dbfs": -28.8,
+        "hum50_abs_dbfs": -94.7
+      },
+      "purevox_v4_blind": {
+        "sig": 3.4,
+        "bak": 4.17,
+        "ovrl": 3.17,
+        "rms_dbfs": -24.9,
+        "hum50_abs_dbfs": -86.3
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.45,
+        "bak": 4.18,
+        "ovrl": 3.23,
+        "rms_dbfs": -26.0,
+        "hum50_abs_dbfs": -88.4
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.46,
+        "bak": 4.18,
+        "ovrl": 3.23,
+        "rms_dbfs": -26.1,
+        "hum50_abs_dbfs": -88.3
+      }
+    },
+    "ps3_eye/20261222_164626_room_silence.wav": {
+      "raw": {
+        "sig": 2.49,
+        "bak": 3.85,
+        "ovrl": 1.95,
+        "rms_dbfs": -83.9,
+        "hum50_abs_dbfs": -149.2
+      },
+      "rnnoise": {
+        "sig": 2.49,
+        "bak": 3.85,
+        "ovrl": 1.95,
+        "rms_dbfs": -83.8,
+        "hum50_abs_dbfs": -149.0
+      },
+      "deepfilternet3": {
+        "sig": 2.51,
+        "bak": 3.47,
+        "ovrl": 1.84,
+        "rms_dbfs": -100.0,
+        "hum50_abs_dbfs": -200.0
+      },
+      "purevox_v4_blind": {
+        "sig": 2.48,
+        "bak": 3.88,
+        "ovrl": 1.95,
+        "rms_dbfs": -84.7,
+        "hum50_abs_dbfs": -150.6
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 2.55,
+        "bak": 3.9,
+        "ovrl": 2.03,
+        "rms_dbfs": -100.0,
+        "hum50_abs_dbfs": -191.8
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 2.51,
+        "bak": 3.88,
+        "ovrl": 2.0,
+        "rms_dbfs": -100.0,
+        "hum50_abs_dbfs": -191.3
+      }
+    },
+    "ps3_eye/20261222_164626_whisper_laugh.wav": {
+      "raw": {
+        "sig": 3.26,
+        "bak": 4.1,
+        "ovrl": 2.99,
+        "rms_dbfs": -27.8,
+        "hum50_abs_dbfs": -101.6,
+        "ps3_sassi_db": -25.995625792628857,
+        "ps3_laugh_db": -22.129882904884628
+      },
+      "rnnoise": {
+        "sig": 3.38,
+        "bak": 4.11,
+        "ovrl": 3.09,
+        "rms_dbfs": -28.7,
+        "hum50_abs_dbfs": -94.7,
+        "ps3_sassi_db": -26.40589986030795,
+        "ps3_laugh_db": -24.58204577037824
+      },
+      "deepfilternet3": {
+        "sig": 3.33,
+        "bak": 4.1,
+        "ovrl": 3.07,
+        "rms_dbfs": -29.3,
+        "hum50_abs_dbfs": -97.7,
+        "ps3_sassi_db": -26.82891163311978,
+        "ps3_laugh_db": -25.927924174546135
+      },
+      "purevox_v4_blind": {
+        "sig": 3.46,
+        "bak": 4.16,
+        "ovrl": 3.2,
+        "rms_dbfs": -28.8,
+        "hum50_abs_dbfs": -100.0,
+        "ps3_sassi_db": -26.000654410678955,
+        "ps3_laugh_db": -24.895133749669327
+      },
+      "purevox_v4_enrolled_same_mic": {
+        "sig": 3.35,
+        "bak": 4.18,
+        "ovrl": 3.1,
+        "rms_dbfs": -28.7,
+        "hum50_abs_dbfs": -103.5,
+        "ps3_sassi_db": -26.692473151679405,
+        "ps3_laugh_db": -22.93679508479545
+      },
+      "purevox_v4_enrolled_cross_mic": {
+        "sig": 3.35,
+        "bak": 4.17,
+        "ovrl": 3.1,
+        "rms_dbfs": -28.8,
+        "hum50_abs_dbfs": -103.4,
+        "ps3_sassi_db": -26.685938121127336,
+        "ps3_laugh_db": -22.942203305029278
+      }
+    }
+  }
+}
