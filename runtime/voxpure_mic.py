@@ -114,12 +114,26 @@ def run_live(args: argparse.Namespace) -> int:
     )
 
     hw_mic = resolve_hardware_mic(args.input_mic, args.virtual_sink)
+    # Prevent WirePlumber's stream-restore from overriding our explicit --target
+    # (otherwise the playback stream can end up on the default speakers/headphones,
+    # causing the user to hear their own microphone instead of feeding the virtual bus).
+    pin_target_props = [
+        "-P", "state.restore-target=false",
+        "-P", "node.dont-move=true",
+        "-P", "node.dont-fallback=true",
+    ]
+
+    import shutil
+
+    stdbuf = shutil.which("stdbuf")
     rec_cmd = [
+        *([stdbuf, "-o0"] if stdbuf else []),
         "pw-cat",
         "--record",
         "--raw",
         "--target",
         hw_mic,
+        *pin_target_props,
         "--rate",
         "48000",
         "--channels",
@@ -132,11 +146,13 @@ def run_live(args: argparse.Namespace) -> int:
     ]
 
     play_cmd = [
+        *([stdbuf, "-i0"] if stdbuf else []),
         "pw-cat",
         "--playback",
         "--raw",
         "--target",
         args.virtual_sink,
+        *pin_target_props,
         "--rate",
         "48000",
         "--channels",
@@ -144,7 +160,7 @@ def run_live(args: argparse.Namespace) -> int:
         "--format",
         "f32",
         "--latency",
-        "10ms",
+        "40ms",
         "-",
     ]
 
@@ -157,10 +173,13 @@ def run_live(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, _sig)
     signal.signal(signal.SIGTERM, _sig)
 
-    rec = subprocess.Popen(rec_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    play = subprocess.Popen(play_cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    rec = subprocess.Popen(rec_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    play = subprocess.Popen(play_cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
 
     hop_bytes = 480 * 4
+    # Pre-fill 20 ms (2 silent hops) into the 40 ms playback ring buffer to absorb OS/PipeWire jitter (0 underruns!)
+    play.stdin.write(b"\x00" * (hop_bytes * 2))
+
     frames = 0
     lat_sum = 0.0
     lat_max = 0.0
@@ -172,15 +191,20 @@ def run_live(args: argparse.Namespace) -> int:
 
     try:
         while not stop_flag:
-            raw = rec.stdout.read(hop_bytes)
-            if not raw or len(raw) < hop_bytes:
+            # Read exact hop_bytes reliably even with bufsize=0 unbuffered pipe
+            buf = bytearray()
+            while len(buf) < hop_bytes:
+                chunk = rec.stdout.read(hop_bytes - len(buf))
+                if not chunk:
+                    break
+                buf.extend(chunk)
+            if len(buf) < hop_bytes:
                 break
-            hop = np.frombuffer(raw, dtype=np.float32)
+            hop = np.frombuffer(buf, dtype=np.float32)
             t0 = time.perf_counter()
             out, vad = engine.process_hop(hop)
             dt_ms = (time.perf_counter() - t0) * 1000.0
             play.stdin.write(out.tobytes())
-            play.stdin.flush()
 
             frames += 1
             lat_sum += dt_ms
