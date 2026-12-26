@@ -127,12 +127,14 @@ def run_live(args: argparse.Namespace) -> int:
     import threading
 
     stdbuf = shutil.which("stdbuf")
-    out_node_name = "purevox_v4_internal_out"
+    parec_bin = shutil.which("parec")
+    pacat_bin = shutil.which("pacat")
+    out_client_name = "purevox_v4_internal_out"
     expected_target_port = f"{args.virtual_sink}:playback_MONO"
 
     def _link_guard_loop() -> None:
         """Keep purevox_v4_internal_out strictly isolated to purevox_v4_bus (blocks screen-share & headphone bleed)."""
-        src_port = f"{out_node_name}:output_MONO"
+        src_port = f"{out_client_name}:output_MONO"
         while not stop_flag:
             try:
                 out_txt = subprocess.check_output(["pw-link", "-l"], text=True, stderr=subprocess.DEVNULL)
@@ -157,47 +159,84 @@ def run_live(args: argparse.Namespace) -> int:
                     break
                 time.sleep(0.2)
 
-    rec_cmd = [
-        *([stdbuf, "-o0"] if stdbuf else []),
-        "pw-cat",
-        "--record",
-        "--raw",
-        "--target",
-        hw_mic,
-        *pin_target_props,
-        "--rate",
-        "48000",
-        "--channels",
-        "1",
-        "--format",
-        "f32",
-        "--latency",
-        "10ms",
-        "-",
-    ]
-
-    play_cmd = [
-        *([stdbuf, "-i0"] if stdbuf else []),
-        "pw-cat",
-        "--playback",
-        "--raw",
-        "--media-category=Filter",
-        "--media-role=DSP",
-        "--target",
-        args.virtual_sink,
-        *pin_target_props,
-        "-P", f"node.name={out_node_name}",
-        "-P", "application.name=PureVox V4 Internal",
-        "--rate",
-        "48000",
-        "--channels",
-        "1",
-        "--format",
-        "f32",
-        "--latency",
-        "40ms",
-        "-",
-    ]
+    if parec_bin and pacat_bin:
+        # pipewire-pulse async ring-buffered streams with adaptive clock-drift resampling (0 XRUNS!)
+        rec_cmd = [
+            *([stdbuf, "-o0"] if stdbuf else []),
+            parec_bin,
+            "--raw",
+            f"--device={hw_mic}",
+            "--rate=48000",
+            "--channels=1",
+            "--format=float32le",
+            "--latency-msec=10",
+            "--process-time-msec=10",
+            "--client-name=purevox_v4_internal_in",
+            "--stream-name=purevox_v4_internal_in",
+            "--property=media.role=filter",
+            "--property=state.restore-target=false",
+            "--property=node.dont-move=true",
+            "--property=node.dont-fallback=true",
+        ]
+        play_cmd = [
+            *([stdbuf, "-i0"] if stdbuf else []),
+            pacat_bin,
+            "--playback",
+            "--raw",
+            f"--device={args.virtual_sink}",
+            "--rate=48000",
+            "--channels=1",
+            "--format=float32le",
+            "--latency-msec=40",
+            "--process-time-msec=10",
+            f"--client-name={out_client_name}",
+            f"--stream-name={out_client_name}",
+            "--property=media.role=filter",
+            "--property=state.restore-target=false",
+            "--property=node.dont-move=true",
+            "--property=node.dont-fallback=true",
+        ]
+    else:
+        rec_cmd = [
+            *([stdbuf, "-o0"] if stdbuf else []),
+            "pw-cat",
+            "--record",
+            "--raw",
+            "--target",
+            hw_mic,
+            *pin_target_props,
+            "--rate",
+            "48000",
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--latency",
+            "10ms",
+            "-",
+        ]
+        play_cmd = [
+            *([stdbuf, "-i0"] if stdbuf else []),
+            "pw-cat",
+            "--playback",
+            "--raw",
+            "--media-category=Filter",
+            "--media-role=DSP",
+            "--target",
+            args.virtual_sink,
+            *pin_target_props,
+            "-P", f"node.name={out_client_name}",
+            "-P", "application.name=PureVox V4 Internal",
+            "--rate",
+            "48000",
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--latency",
+            "40ms",
+            "-",
+        ]
 
     stop_flag = False
 
