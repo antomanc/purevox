@@ -42,7 +42,7 @@ Wants=pipewire.service pipewire-pulse.service wireplumber.service
 Type=simple
 ExecStart=${INSTALL_DIR}/runtime/start-pipewire.sh
 ExecStopPost=${INSTALL_DIR}/runtime/stop-pipewire.sh
-Restart=on-failure
+Restart=always
 RestartSec=2
 Nice=-5
 

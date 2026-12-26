@@ -124,8 +124,39 @@ def run_live(args: argparse.Namespace) -> int:
     ]
 
     import shutil
+    import threading
 
     stdbuf = shutil.which("stdbuf")
+    out_node_name = "purevox_v4_internal_out"
+    expected_target_port = f"{args.virtual_sink}:playback_MONO"
+
+    def _link_guard_loop() -> None:
+        """Keep purevox_v4_internal_out strictly isolated to purevox_v4_bus (blocks screen-share & headphone bleed)."""
+        src_port = f"{out_node_name}:output_MONO"
+        while not stop_flag:
+            try:
+                out_txt = subprocess.check_output(["pw-link", "-l"], text=True, stderr=subprocess.DEVNULL)
+                in_src = False
+                for line in out_txt.splitlines():
+                    if not line.startswith(" "):
+                        in_src = line.strip() == src_port
+                        continue
+                    if in_src and "|->" in line:
+                        dst = line.split("|->", 1)[1].strip()
+                        if dst and dst != expected_target_port:
+                            subprocess.run(
+                                ["pw-link", "-d", src_port, dst],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                            )
+                            print(f"[link-guard] Unlinked stray capture/sink '{dst}' from {src_port}", flush=True)
+            except Exception:
+                pass
+            for _ in range(10):
+                if stop_flag:
+                    break
+                time.sleep(0.2)
+
     rec_cmd = [
         *([stdbuf, "-o0"] if stdbuf else []),
         "pw-cat",
@@ -155,7 +186,7 @@ def run_live(args: argparse.Namespace) -> int:
         "--target",
         args.virtual_sink,
         *pin_target_props,
-        "-P", "node.name=purevox_v4_internal_out",
+        "-P", f"node.name={out_node_name}",
         "-P", "application.name=PureVox V4 Internal",
         "--rate",
         "48000",
@@ -179,6 +210,8 @@ def run_live(args: argparse.Namespace) -> int:
 
     rec = subprocess.Popen(rec_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     play = subprocess.Popen(play_cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    guard_thread = threading.Thread(target=_link_guard_loop, daemon=True)
+    guard_thread.start()
 
     hop_bytes = 480 * 4
     # Pre-fill 20 ms (2 silent hops) into the 40 ms playback ring buffer to absorb OS/PipeWire jitter (0 underruns!)
