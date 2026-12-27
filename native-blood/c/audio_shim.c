@@ -37,6 +37,9 @@ uint64_t pv_now_ns(void) {
 }
 
 uint64_t pv_pa_open_rec(const char *device) {
+    /* Pin stream so WirePlumber NEVER moves or restores it to another source/sink */
+    setenv("PULSE_PROP", "media.role=filter node.dont-move=true node.dont-fallback=true state.restore-target=false", 1);
+
     pa_sample_spec ss;
     ss.format = PA_SAMPLE_FLOAT32LE;
     ss.rate = 48000;
@@ -62,6 +65,8 @@ uint64_t pv_pa_open_rec(const char *device) {
 }
 
 uint64_t pv_pa_open_play(const char *device) {
+    setenv("PULSE_PROP", "media.role=filter node.dont-move=true node.dont-fallback=true state.restore-target=false", 1);
+
     pa_sample_spec ss;
     ss.format = PA_SAMPLE_FLOAT32LE;
     ss.rate = 48000;

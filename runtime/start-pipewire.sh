@@ -49,19 +49,34 @@ MIC_ID="$(pactl load-module module-remap-source \
 printf '%s\n%s\n' "$MIC_ID" "$BUS_ID" > "$MODULE_FILE"
 pactl set-default-source "${MIC_NAME}" >/dev/null 2>&1 || true
 
-# Background link-guard: blocks screen-share capture or headphone bleed from latching onto purevox_v4_internal_out
+# Background link-guard: blocks screen-share capture or speaker/HDMI moves on purevox_v4_internal_out
 (
   while true; do
+    # 1. Unlink any stray capture/sink on any purevox_v4_internal_out port (MONO, FL, FR)
     pw-link -l 2>/dev/null | awk '
-      /^[^ ]/ { in_src = ($0 == "purevox_v4_internal_out:output_MONO") }
+      /^[^ ]/ { cur = $0; in_src = ($0 ~ /^purevox_v4_internal_out:output_/) }
       in_src && /\|->/ {
-        sub(/^.*\|-> */, "")
-        if ($0 != "" && $0 != "purevox_v4_bus:playback_MONO") print $0
+        dst = $0
+        sub(/^.*\|-> */, "", dst)
+        if (dst != "" && dst != "purevox_v4_bus:playback_MONO") print cur "\t" dst
       }
-    ' | while IFS= read -r dst; do
-      pw-link -d "purevox_v4_internal_out:output_MONO" "$dst" >/dev/null 2>&1 || true
-      echo "[link-guard] Unlinked stray capture/sink '${dst}' from purevox_v4_internal_out:output_MONO"
+    ' | while IFS=$'\t' read -r src dst; do
+      pw-link -d "$src" "$dst" >/dev/null 2>&1 || true
+      echo "[link-guard] Unlinked stray '${dst}' from ${src}"
     done
+    # 2. If purevox_v4_internal_out was ever moved off purevox_v4_bus, force it back immediately
+    bus_id="$(pactl list short sinks 2>/dev/null | awk '$2 == "purevox_v4_bus" {print $1; exit}')"
+    if [ -n "$bus_id" ]; then
+      pactl list sink-inputs 2>/dev/null | awk -v bid="$bus_id" '
+        /^Sink Input #/ { id = substr($3, 2); sink = ""; is_pv = 0 }
+        /^\tSink: / { sink = $2 }
+        /application\.name = "purevox_v4_internal_out"/ { is_pv = 1 }
+        is_pv && sink != "" && sink != bid { print id; is_pv = 0 }
+      ' | while IFS= read -r si; do
+        pactl move-sink-input "$si" purevox_v4_bus >/dev/null 2>&1 || true
+        echo "[link-guard] Re-pinned sink-input #${si} back to purevox_v4_bus"
+      done
+    fi
     sleep 2
   done
 ) &
