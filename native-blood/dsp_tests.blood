@@ -1,0 +1,128 @@
+namespace purevox_native.dsp
+
+test "wola perfect reconstruction on random signal" (seed: u64, mut random: std.Tape) {
+    let wola = StreamingWola.new()
+    let spec_re = Vec.filled<f32>(N_BINS, 0.0)
+    let spec_im = Vec.filled<f32>(N_BINS, 0.0)
+    let hop_in = Vec.filled<f32>(HOP, 0.0)
+    let hop_out = Vec.filled<f32>(HOP, 0.0)
+    let prev_in = Vec.filled<f32>(HOP, 0.0)
+
+    let max_err: f64 = 0.0
+    for frame in 0..6u64 {
+        for i in 0..HOP {
+            let v = (random.pick(2000).to_f64() - 1000.0) * 0.0005
+            hop_in[i] = v.to_f32()
+        }
+        wola.analyze_hop(hop_in, mut spec_re, mut spec_im)
+        wola.synthesize_hop(spec_re, spec_im, mut hop_out)
+        // After 1-hop WOLA pipeline delay, hop_out must match prev_in identically!
+        if frame >= 1 {
+            for i in 0..HOP {
+                let diff = std.f64.abs(hop_out[i].to_f64() - prev_in[i].to_f64())
+                if diff > max_err {
+                    max_err = diff
+                }
+            }
+        }
+        for i in 0..HOP {
+            prev_in[i] = hop_in[i]
+        }
+    }
+    assert max_err < 1e-5
+}
+
+test "hum tracker suppresses 50hz mains hum cleanly" {
+    let hum = CausalHumTracker.new()
+    let hop_in = Vec.filled<f32>(HOP, 0.0)
+    let hop_out = Vec.filled<f32>(HOP, 0.0)
+    let sr_f = SR.to_f64()
+
+    // Feed 50 frames (500 ms) of pure 50 Hz + 100 Hz + 150 Hz hum
+    let last_in_pow: f64 = 0.0
+    let last_out_pow: f64 = 0.0
+    for f in 0..50u64 {
+        let base = f * HOP
+        let ip: f64 = 0.0
+        for i in 0..HOP {
+            let t = (base + i).to_f64() / sr_f
+            let v = 0.02 * std.f64.sin(std.f64.TAU * 50.0 * t)
+                + 0.01 * std.f64.cos(std.f64.TAU * 100.0 * t)
+                + 0.005 * std.f64.sin(std.f64.TAU * 150.0 * t)
+            hop_in[i] = v.to_f32()
+            ip += v * v
+        }
+        hum.process_hop(hop_in, mut hop_out)
+        let op: f64 = 0.0
+        for i in 0..HOP {
+            let o = hop_out[i].to_f64()
+            op += o * o
+        }
+        last_in_pow = ip / HOP.to_f64()
+        last_out_pow = op / HOP.to_f64()
+    }
+    assert hum.locked
+    assert hum.active_grid == 50
+    let att_db = 10.0 * std.f64.log10((last_in_pow + 1e-15) / (last_out_pow + 1e-15))
+    assert att_db > 25.0
+}
+
+test "startup dc guard never triggers on normal speech" {
+    let guard = StartupDCGuard.new()
+    let re = Vec.filled<f32>(N_BINS, 0.0)
+    let im = Vec.filled<f32>(N_BINS, 0.0)
+    // Nonzero speech energy from frame 0 -> must NEVER trigger
+    re[10] = 5.0
+    let reset = guard.process_spectrum(mut re, mut im)
+    assert !reset
+    assert re[0] == 0.0
+}
+
+test "soft knee limiter preserves <=0.98 and bounds >0.98" (seed: u64, mut random: std.Tape) {
+    let buf = Vec.filled<f32>(16, 0.0)
+    for i in 0..16u64 {
+        let v = (random.pick(20000).to_f64() - 10000.0) * 0.001
+        buf[i] = v.to_f32()
+    }
+    let orig = buf.clone()
+    soft_limit_hop(mut buf)
+    for i in 0..16u64 {
+        let x = orig[i].to_f64()
+        let y = buf[i].to_f64()
+        assert std.f64.abs(y) <= 1.0
+        if std.f64.abs(x) <= 0.98 {
+            assert buf[i] == orig[i]
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_dsp_hop_zero_alloc(
+    mut hum: CausalHumTracker,
+    mut wola: StreamingWola,
+    mut guard: StartupDCGuard,
+    hop_in: [f32],
+    mut hop_mid: [f32],
+    mut spec_re: [f32],
+    mut spec_im: [f32],
+    mut hop_out: [f32],
+) {
+    hum.process_hop(hop_in, mut hop_mid)
+    wola.analyze_hop(hop_mid, mut spec_re, mut spec_im)
+    let _ = guard.process_spectrum(mut spec_re, mut spec_im)
+    wola.synthesize_hop(spec_re, spec_im, mut hop_out)
+    soft_limit_hop(mut hop_out)
+}
+
+test "entire DSP hop has ZERO heap allocations" {
+    let hum = CausalHumTracker.new()
+    let wola = StreamingWola.new()
+    let guard = StartupDCGuard.new()
+    let hop_in = Vec.filled<f32>(HOP, 0.05)
+    let hop_mid = Vec.filled<f32>(HOP, 0.0)
+    let spec_re = Vec.filled<f32>(N_BINS, 0.0)
+    let spec_im = Vec.filled<f32>(N_BINS, 0.0)
+    let hop_out = Vec.filled<f32>(HOP, 0.0)
+    run_dsp_hop_zero_alloc(mut hum, mut wola, mut guard, hop_in, mut hop_mid, mut spec_re, mut spec_im, mut hop_out)
+    assert std.f64.is_finite(hop_out[0].to_f64())
+}

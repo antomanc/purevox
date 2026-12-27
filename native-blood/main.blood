@@ -1,0 +1,419 @@
+namespace purevox_native
+
+extern service NativeOrt {
+    fn create(ort_so: std.ffi.CStr, model: std.ffi.CStr, threads: i32) -> u64 = "pv_ort_create"
+    fn has_speaker(h: u64) -> i32 = "pv_ort_has_speaker"
+    fn lookahead(h: u64) -> i32 = "pv_ort_lookahead"
+    fn set_speaker(h: u64, @ptr emb: [f32], valid: f32) = "pv_ort_set_speaker"
+    fn reset_states(h: u64) = "pv_ort_reset_states"
+    fn reset_gru_states(h: u64) = "pv_ort_reset_gru_states"
+    fn step(h: u64, @ptr sre: [f32], @ptr sim: [f32], @ptr mut ore: [f32], @ptr mut oim: [f32]) -> f32 = "pv_ort_step"
+    fn destroy(h: u64) = "pv_ort_destroy"
+}
+
+extern service NativeAudio {
+    fn install_signals() = "pv_install_signals"
+    fn should_stop() -> i32 = "pv_should_stop"
+    fn now_ns() -> u64 = "pv_now_ns"
+    fn pa_open_rec(dev: std.ffi.CStr) -> u64 = "pv_pa_open_rec"
+    fn pa_open_play(dev: std.ffi.CStr) -> u64 = "pv_pa_open_play"
+    fn pa_read(h: u64, @ptr mut buf: [f32], n: u64) -> i32 = "pv_pa_read"
+    fn pa_write(h: u64, @ptr buf: [f32], n: u64) -> i32 = "pv_pa_write"
+    fn pa_close(h: u64) = "pv_pa_close"
+    fn load_npy_128(path: std.ffi.CStr, @ptr mut out: [f32]) -> i32 = "pv_load_npy_128"
+    fn wav_num_samples(path: std.ffi.CStr) -> u64 = "pv_wav_num_samples"
+    fn wav_read(path: std.ffi.CStr, @ptr mut out: [f32], n: u64) -> i32 = "pv_wav_read"
+    fn wav_write(path: std.ffi.CStr, @ptr data: [f32], n: u64) -> i32 = "pv_wav_write"
+}
+
+priv struct RunConfig {
+    model_path: str
+    vp_path: str
+    in_wav: str
+    out_wav: str
+    input_mic: str
+    virtual_sink: str
+    use_hum: bool
+    use_dc: bool
+    bench_frames: u64
+}
+
+priv fn cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(s) ?? c""
+}
+
+priv fn run_bench(cfg: RunConfig) -> u8 needs {
+    std.sys.Stdio,
+    std.mem.Arena,
+    NativeOrt,
+    NativeAudio,
+} fails { std.sys.IoError } {
+    let model_path = cfg.model_path
+    let vp_path = cfg.vp_path
+    let n_frames = cfg.bench_frames
+    let use_hum = cfg.use_hum
+    let use_dc = cfg.use_dc
+    let ort = NativeOrt.create(c"", cstr(model_path), 1)
+    if ort == 0 {
+        std.sys.Stdio.eprintln("Failed to load ONNX model: $model_path")
+        return 1
+    }
+    defer NativeOrt.destroy(ort)
+
+    if vp_path.len() > 0 && NativeOrt.has_speaker(ort) != 0 {
+        let emb = Vec.filled<f32>(128, 0.0)
+        if NativeAudio.load_npy_128(cstr(vp_path), mut emb) == 0 {
+            NativeOrt.set_speaker(ort, emb, 1.0)
+        }
+    }
+
+    let hum = purevox_native.dsp.CausalHumTracker.new()
+    let wola = purevox_native.dsp.StreamingWola.new()
+    let guard = purevox_native.dsp.StartupDCGuard.new()
+    let hop_in = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_mid = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_out = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let sre = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let sim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let ore = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let oim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+
+    for i in 0..purevox_native.dsp.HOP {
+        hop_in[i] = (0.1 * std.f64.sin(std.f64.TAU * 440.0 * i.to_f64() / 48000.0)).to_f32()
+    }
+
+    let dsp_ns: u64 = 0
+    let ort_ns: u64 = 0
+    let warmup: u64 = 20
+    let total = n_frames + warmup
+
+    for f in 0..total {
+        let t0 = NativeAudio.now_ns()
+        if use_hum {
+            hum.process_hop(hop_in, mut hop_mid)
+            wola.analyze_hop(hop_mid, mut sre, mut sim)
+        } else {
+            wola.analyze_hop(hop_in, mut sre, mut sim)
+        }
+        if use_dc {
+            if guard.process_spectrum(mut sre, mut sim) {
+                NativeOrt.reset_states(ort)
+            }
+        }
+        let t1 = NativeAudio.now_ns()
+        let _vad = NativeOrt.step(ort, sre, sim, mut ore, mut oim)
+        let t2 = NativeAudio.now_ns()
+        wola.synthesize_hop(ore, oim, mut hop_out)
+        purevox_native.dsp.soft_limit_hop(mut hop_out)
+        let t3 = NativeAudio.now_ns()
+
+        if f >= warmup {
+            dsp_ns += (t1 - t0) + (t3 - t2)
+            ort_ns += t2 - t1
+        }
+    }
+
+    let nf = n_frames.to_f64()
+    let dsp_us = dsp_ns.to_f64() / (nf * 1000.0)
+    let ort_us = ort_ns.to_f64() / (nf * 1000.0)
+    let tot_ms = (dsp_us + ort_us) / 1000.0
+    let rtf = tot_ms / 10.0
+    std.sys.Stdio.write_out(
+        "PureVox V4 Native (Blood) 1-core CPU ($n_frames frames):\n  Blood DSP : $dsp_us us/hop\n  ONNX C API: $ort_us us/hop\n  Total E2E : $tot_ms ms/10ms hop (RTF=$rtf)\n"
+    )?
+    0
+}
+
+priv fn run_wav(cfg: RunConfig) -> u8 needs {
+    std.sys.Stdio,
+    std.mem.Arena,
+    NativeOrt,
+    NativeAudio,
+} fails { std.sys.IoError } {
+    let model_path = cfg.model_path
+    let vp_path = cfg.vp_path
+    let in_wav = cfg.in_wav
+    let out_wav = cfg.out_wav
+    let use_hum = cfg.use_hum
+    let use_dc = cfg.use_dc
+    let orig_len = NativeAudio.wav_num_samples(cstr(in_wav))
+    if orig_len == 0 {
+        std.sys.Stdio.eprintln("Failed to read WAV: $in_wav")
+        return 1
+    }
+    let ort = NativeOrt.create(c"", cstr(model_path), 1)
+    if ort == 0 {
+        std.sys.Stdio.eprintln("Failed to load ONNX model: $model_path")
+        return 1
+    }
+    defer NativeOrt.destroy(ort)
+
+    let enrolled = false
+    if vp_path.len() > 0 && NativeOrt.has_speaker(ort) != 0 {
+        let emb = Vec.filled<f32>(128, 0.0)
+        if NativeAudio.load_npy_128(cstr(vp_path), mut emb) == 0 {
+            NativeOrt.set_speaker(ort, emb, 1.0)
+            enrolled = true
+        }
+    }
+
+    let la: u64 = if NativeOrt.lookahead(ort) != 0 { 1 } else { 0 }
+    let n_hops = (orig_len + purevox_native.dsp.HOP - 1) / purevox_native.dsp.HOP
+    let total_hops = n_hops + 1 + la
+    let x_pad = Vec.filled<f32>(total_hops * purevox_native.dsp.HOP, 0.0)
+    if NativeAudio.wav_read(cstr(in_wav), mut x_pad, orig_len) != 0 {
+        std.sys.Stdio.eprintln("Failed to decode WAV samples: $in_wav")
+        return 1
+    }
+
+    let hum = purevox_native.dsp.CausalHumTracker.new()
+    let wola = purevox_native.dsp.StreamingWola.new()
+    let guard = purevox_native.dsp.StartupDCGuard.new()
+    let hop_in = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_mid = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_out = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let sre = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let sim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let ore = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let oim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+
+    let emitted = Vec.with_capacity<f32>((total_hops - la) * purevox_native.dsp.HOP)
+    let t0 = NativeAudio.now_ns()
+
+    for i in 0..total_hops {
+        let base = i * purevox_native.dsp.HOP
+        for j in 0..purevox_native.dsp.HOP {
+            hop_in[j] = x_pad[base + j]
+        }
+        if use_hum {
+            hum.process_hop(hop_in, mut hop_mid)
+            wola.analyze_hop(hop_mid, mut sre, mut sim)
+        } else {
+            wola.analyze_hop(hop_in, mut sre, mut sim)
+        }
+        if use_dc {
+            if guard.process_spectrum(mut sre, mut sim) {
+                NativeOrt.reset_states(ort)
+            }
+        }
+        let _vad = NativeOrt.step(ort, sre, sim, mut ore, mut oim)
+        wola.synthesize_hop(ore, oim, mut hop_out)
+        purevox_native.dsp.soft_limit_hop(mut hop_out)
+
+        if la == 1 && i == 0 {
+            NativeOrt.reset_gru_states(ort)
+            wola.zero_ola_tail()
+            continue
+        }
+        for j in 0..purevox_native.dsp.HOP {
+            emitted.push(hop_out[j])
+        }
+    }
+
+    let elapsed_ms = (NativeAudio.now_ns() - t0).to_f64() / 1e6
+    let final_out = Vec.with_capacity<f32>(orig_len)
+    for k in 0..orig_len {
+        final_out.push(emitted[purevox_native.dsp.HOP + k])
+    }
+    if NativeAudio.wav_write(cstr(out_wav), final_out, orig_len) != 0 {
+        std.sys.Stdio.eprintln("Failed to write WAV: $out_wav")
+        return 1
+    }
+    let dur_s = orig_len.to_f64() / 48000.0
+    let rtf = (elapsed_ms / 1000.0) / dur_s
+    let mode_s = if enrolled { "enrolled" } else { "blind" }
+    std.sys.Stdio.write_out(
+        "PureVox V4 Native (Blood) enhanced ${dur_s}s -> $out_wav in ${elapsed_ms} ms (RTF=$rtf, mode=$mode_s)\n"
+    )?
+    0
+}
+
+priv fn run_live(cfg: RunConfig) -> u8 needs {
+    std.sys.Stdio,
+    std.mem.Arena,
+    NativeOrt,
+    NativeAudio,
+} fails { std.sys.IoError } {
+    let model_path = cfg.model_path
+    let vp_path = cfg.vp_path
+    let input_mic = cfg.input_mic
+    let virtual_sink = cfg.virtual_sink
+    let use_hum = cfg.use_hum
+    let use_dc = cfg.use_dc
+    NativeAudio.install_signals()
+    let ort = NativeOrt.create(c"", cstr(model_path), 1)
+    if ort == 0 {
+        std.sys.Stdio.eprintln("Failed to load ONNX model: $model_path")
+        return 1
+    }
+    defer NativeOrt.destroy(ort)
+
+    let enrolled = false
+    if vp_path.len() > 0 && NativeOrt.has_speaker(ort) != 0 {
+        let emb = Vec.filled<f32>(128, 0.0)
+        if NativeAudio.load_npy_128(cstr(vp_path), mut emb) == 0 {
+            NativeOrt.set_speaker(ort, emb, 1.0)
+            enrolled = true
+        }
+    }
+
+    let rec = NativeAudio.pa_open_rec(cstr(input_mic))
+    if rec == 0 {
+        return 1
+    }
+    defer NativeAudio.pa_close(rec)
+
+    let play = NativeAudio.pa_open_play(cstr(virtual_sink))
+    if play == 0 {
+        return 1
+    }
+    defer NativeAudio.pa_close(play)
+
+    let hum = purevox_native.dsp.CausalHumTracker.new()
+    let wola = purevox_native.dsp.StreamingWola.new()
+    let guard = purevox_native.dsp.StartupDCGuard.new()
+    let hop_in = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_mid = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let hop_out = Vec.filled<f32>(purevox_native.dsp.HOP, 0.0)
+    let sre = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let sim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let ore = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+    let oim = Vec.filled<f32>(purevox_native.dsp.N_BINS, 0.0)
+
+    let mode_s = if enrolled { "ENROLLED" } else { "BLIND" }
+    std.sys.Stdio.write_out(
+        "PureVox V4 NATIVE (Blood) LIVE [$mode_s] | in='$input_mic' -> bus='$virtual_sink'\n"
+    )?
+
+    let frames: u64 = 0
+    let sum_ns: u64 = 0
+    let max_ns: u64 = 0
+    let last_vad: f32 = 0.0
+
+    while NativeAudio.should_stop() == 0 {
+        if NativeAudio.pa_read(rec, mut hop_in, purevox_native.dsp.HOP) != 0 {
+            break
+        }
+        let t0 = NativeAudio.now_ns()
+        if use_hum {
+            hum.process_hop(hop_in, mut hop_mid)
+            wola.analyze_hop(hop_mid, mut sre, mut sim)
+        } else {
+            wola.analyze_hop(hop_in, mut sre, mut sim)
+        }
+        if use_dc {
+            if guard.process_spectrum(mut sre, mut sim) {
+                NativeOrt.reset_states(ort)
+            }
+        }
+        last_vad = NativeOrt.step(ort, sre, sim, mut ore, mut oim)
+        wola.synthesize_hop(ore, oim, mut hop_out)
+        purevox_native.dsp.soft_limit_hop(mut hop_out)
+        let dt = NativeAudio.now_ns() - t0
+
+        if NativeAudio.pa_write(play, hop_out, purevox_native.dsp.HOP) != 0 {
+            break
+        }
+
+        frames += 1
+        sum_ns += dt
+        if dt > max_ns {
+            max_ns = dt
+        }
+        if frames % 500 == 0 {
+            let secs = frames / 100
+            let mean_ms = sum_ns.to_f64() / (500.0 * 1e6)
+            let max_ms = max_ns.to_f64() / 1e6
+            let hg = if hum.locked { hum.active_grid } else { 0 }
+            std.sys.Stdio.write_out(
+                "[${secs}s] hop_cpu=${mean_ms}ms (max=${max_ms}ms) | vad=${last_vad} | hum_lock=${hg}Hz\n"
+            )?
+            sum_ns = 0
+            max_ns = 0
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 needs {
+    std.sys.Env,
+    std.sys.Stdio,
+} fails { std.sys.IoError } {
+    provide { std.mem.Arena, NativeOrt, NativeAudio } {
+        let args = std.os.args()
+        let live = false
+        let bench = false
+        let use_hum = true
+        let use_dc = true
+        let model_path = ""
+        let vp_path = ""
+        let in_wav = ""
+        let out_wav = ""
+        let input_mic = ""
+        let virtual_sink = "purevox_v4_bus"
+        let bench_frames: u64 = 500
+
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i]
+            if a == "--live" {
+                live = true
+            } else if a == "--bench" {
+                bench = true
+            } else if a == "--no-hum" {
+                use_hum = false
+            } else if a == "--no-dc" {
+                use_dc = false
+            } else if a == "--model" && i + 1 < args.len() {
+                i += 1
+                model_path = args[i].clone()
+            } else if a == "--voiceprint" && i + 1 < args.len() {
+                i += 1
+                vp_path = args[i].clone()
+            } else if a == "--wav" && i + 1 < args.len() {
+                i += 1
+                in_wav = args[i].clone()
+            } else if a == "--out" && i + 1 < args.len() {
+                i += 1
+                out_wav = args[i].clone()
+            } else if a == "--input-mic" && i + 1 < args.len() {
+                i += 1
+                input_mic = args[i].clone()
+            } else if a == "--virtual-sink" && i + 1 < args.len() {
+                i += 1
+                virtual_sink = args[i].clone()
+            } else if a == "--frames" && i + 1 < args.len() {
+                i += 1
+                bench_frames = std.num.parse_u64(args[i]) ?? 500
+            }
+            i += 1
+        }
+
+        if model_path.len() == 0 {
+            std.sys.Stdio.eprintln("Usage: purevox-native --model <onnx> (--live --input-mic <src> --virtual-sink <bus> | --wav <in> --out <out> | --bench [--frames N]) [--voiceprint <npy>] [--no-hum] [--no-dc]")
+            return 2
+        }
+        let cfg = RunConfig {
+            model_path: model_path,
+            vp_path: vp_path,
+            in_wav: in_wav,
+            out_wav: out_wav,
+            input_mic: input_mic,
+            virtual_sink: virtual_sink,
+            use_hum: use_hum,
+            use_dc: use_dc,
+            bench_frames: bench_frames,
+        }
+        if bench {
+            return run_bench(cfg)?
+        }
+        if live {
+            return run_live(cfg)?
+        }
+        if cfg.in_wav.len() > 0 && cfg.out_wav.len() > 0 {
+            return run_wav(cfg)?
+        }
+        std.sys.Stdio.eprintln("Specify --live, --bench, or both --wav and --out.")
+        2
+    }
+}

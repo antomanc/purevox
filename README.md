@@ -21,7 +21,8 @@ All baselines evaluated with exact delay compensation (`deep-filter --compensate
 | RAW Input | — | `7.82 dB` | — | 0 ms | — |
 | RNNoise (`sh.rnnn`, aligned) | `15.52 dB` | `8.95 dB` | — | 20 ms | ~0.1 ms |
 | DeepFilterNet3 (flushed) | `33.54 dB` (`p05: 25.72`) | `15.76 dB` | `15.53 dB` | 40 ms | ~0.5 ms |
-| **PureVox V4 Blind (ONNX + DSP)** | **`55.59 dB`** (`p05: 41.12`) | **`16.06 dB`** | **`15.87 dB`** | **30 ms** | **`0.803 ms` (`RTF 0.080`)** |
+| **PureVox V4 Blind (Native Blood + ONNX C API)** | **`55.59 dB`** (`p05: 41.12`) | **`16.06 dB`** | **`15.87 dB`** | **30 ms** | **`0.374 ms` (`RTF 0.037`)** |
+| PureVox V4 Blind (Python + ONNX Runtime) | `55.59 dB` (`p05: 41.12`) | `16.06 dB` | `15.87 dB` | 30 ms | `0.803 ms` (`RTF 0.080`) |
 
 **Paired 95% Bootstrap Confidence Intervals (1,000 resamples, 4,837 clips):**
 - **Clean-Pass (`PureVox V4 − DeepFilterNet3`)**: **`+22.05 dB`** (`95% CI [+21.83, +22.24] dB`, win rate **`98.84%`**)

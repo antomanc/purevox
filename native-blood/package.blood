@@ -1,0 +1,14 @@
+Package {
+    name: "purevox_native"
+    version: "4.0.0"
+    entry: "purevox_native.main"
+    ffi: Ffi {
+        symbols: ["pv_*"]
+        linux: Link {
+            c_sources: ["c/ort_shim.c", "c/audio_shim.c"]
+            include_dirs: ["c"]
+            c_flags: ["-O3"]
+            libs: ["pulse-simple", "pulse", "dl", "m"]
+        }
+    }
+}

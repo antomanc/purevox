@@ -1,0 +1,647 @@
+namespace purevox_native.dsp
+
+pub const SR: u64 = 48000
+pub const N_FFT: u64 = 960
+pub const HOP: u64 = 480
+pub const N_BINS: u64 = 481
+pub const N_HARM: u64 = 12
+
+// ============================================================================
+// 1. CausalHumTracker — 12-harmonic 50/60 Hz + 55 Hz probe adaptive LMS (f64)
+//    Uses unit-circle phasor recurrence (0 sin/cos calls inside 480-sample loop!)
+//    and pre-allocated scratch buffers (0 heap allocations per hop!).
+// ============================================================================
+
+pub struct CausalHumTracker {
+    pub active_grid: i32
+    pub locked: bool
+    pub confidence: f64
+    priv sample_idx: u64
+    priv bg_valid: bool
+    priv bg_energy: f64
+    priv hum50_power: f64
+    priv hum60_power: f64
+    priv ref55_power: f64
+    priv persist_count: i32
+    priv w50_c: Vec<f64>
+    priv w50_s: Vec<f64>
+    priv w60_c: Vec<f64>
+    priv w60_s: Vec<f64>
+    priv w55_c: Vec<f64>
+    priv w55_s: Vec<f64>
+    // Precomputed per-sample phase step (dc, ds) for 50, 60, 55 Hz x 12 harmonics
+    priv dc50: Vec<f64>
+    priv ds50: Vec<f64>
+    priv dc60: Vec<f64>
+    priv ds60: Vec<f64>
+    priv dc55: Vec<f64>
+    priv ds55: Vec<f64>
+    // Pre-allocated scratch buffers (size HOP = 480) -> zero allocations per hop!
+    priv est50: Vec<f64>
+    priv est60: Vec<f64>
+    priv est55: Vec<f64>
+    priv err: Vec<f64>
+}
+
+pub fn CausalHumTracker.new() -> CausalHumTracker {
+    let dc50 = Vec.with_capacity<f64>(N_HARM)
+    let ds50 = Vec.with_capacity<f64>(N_HARM)
+    let dc60 = Vec.with_capacity<f64>(N_HARM)
+    let ds60 = Vec.with_capacity<f64>(N_HARM)
+    let dc55 = Vec.with_capacity<f64>(N_HARM)
+    let ds55 = Vec.with_capacity<f64>(N_HARM)
+    let sr_f = SR.to_f64()
+    for idx in 0..N_HARM {
+        let k = (idx + 1).to_f64()
+        let (s50, c50) = std.f64.sin_cos(std.f64.TAU * 50.0 * k / sr_f)
+        let (s60, c60) = std.f64.sin_cos(std.f64.TAU * 60.0 * k / sr_f)
+        let (s55, c55) = std.f64.sin_cos(std.f64.TAU * 55.0 * k / sr_f)
+        dc50.push(c50)
+        ds50.push(s50)
+        dc60.push(c60)
+        ds60.push(s60)
+        dc55.push(c55)
+        ds55.push(s55)
+    }
+    CausalHumTracker {
+        active_grid: 0,
+        locked: false,
+        confidence: 0.0,
+        sample_idx: 0,
+        bg_valid: false,
+        bg_energy: 0.0,
+        hum50_power: 0.0,
+        hum60_power: 0.0,
+        ref55_power: 0.0,
+        persist_count: 0,
+        w50_c: Vec.filled<f64>(N_HARM, 0.0),
+        w50_s: Vec.filled<f64>(N_HARM, 0.0),
+        w60_c: Vec.filled<f64>(N_HARM, 0.0),
+        w60_s: Vec.filled<f64>(N_HARM, 0.0),
+        w55_c: Vec.filled<f64>(N_HARM, 0.0),
+        w55_s: Vec.filled<f64>(N_HARM, 0.0),
+        dc50: dc50,
+        ds50: ds50,
+        dc60: dc60,
+        ds60: ds60,
+        dc55: dc55,
+        ds55: ds55,
+        est50: Vec.filled<f64>(HOP, 0.0),
+        est60: Vec.filled<f64>(HOP, 0.0),
+        est55: Vec.filled<f64>(HOP, 0.0),
+        err: Vec.filled<f64>(HOP, 0.0),
+    }
+}
+
+pub fn CausalHumTracker.reset(mut s: CausalHumTracker) {
+    for i in 0..N_HARM {
+        s.w50_c[i] = 0.0
+        s.w50_s[i] = 0.0
+        s.w60_c[i] = 0.0
+        s.w60_s[i] = 0.0
+        s.w55_c[i] = 0.0
+        s.w55_s[i] = 0.0
+    }
+    s.sample_idx = 0
+    s.bg_valid = false
+    s.bg_energy = 0.0
+    s.hum50_power = 0.0
+    s.hum60_power = 0.0
+    s.ref55_power = 0.0
+    s.active_grid = 0
+    s.persist_count = 0
+    s.locked = false
+    s.confidence = 0.0
+}
+
+pub fn CausalHumTracker.process_hop(mut s: CausalHumTracker, input: [f32], mut output: [f32]) {
+    let n = input.len()
+    if n == 0 {
+        return
+    }
+    let s0 = s.sample_idx
+    s.sample_idx += n
+
+    let sum_sq: f64 = 0.0
+    for i in 0..n {
+        let v = input[i].to_f64()
+        sum_sq += v * v
+    }
+    let n_f = n.to_f64()
+    let blk_pow = sum_sq / n_f
+
+    if blk_pow < 1e-13 {
+        for i in 0..n {
+            output[i] = input[i]
+        }
+        return
+    }
+
+    if !s.bg_valid {
+        s.bg_valid = true
+        s.bg_energy = std.f64.max(blk_pow, 1e-10)
+    } else if blk_pow < s.bg_energy {
+        s.bg_energy = 0.80 * s.bg_energy + 0.20 * blk_pow
+    } else {
+        s.bg_energy = 0.996 * s.bg_energy + 0.004 * blk_pow
+    }
+
+    let speech_thresh = std.f64.max(s.bg_energy * 3.5, 1e-6)
+    let is_speech_like = blk_pow > speech_thresh || blk_pow > 4e-3
+    let do_upd = !is_speech_like
+    let step = 0.08 * (n_f / 480.0)
+
+    let pow50 = eval_grid(
+        50.0, s0, n, input,
+        mut s.w50_c, mut s.w50_s,
+        s.dc50, s.ds50,
+        mut s.est50, mut s.err,
+        do_upd, step,
+    )
+    let pow60 = eval_grid(
+        60.0, s0, n, input,
+        mut s.w60_c, mut s.w60_s,
+        s.dc60, s.ds60,
+        mut s.est60, mut s.err,
+        do_upd, step,
+    )
+    let pow55 = eval_grid(
+        55.0, s0, n, input,
+        mut s.w55_c, mut s.w55_s,
+        s.dc55, s.ds55,
+        mut s.est55, mut s.err,
+        do_upd, step,
+    )
+
+    if do_upd {
+        s.hum50_power = 0.90 * s.hum50_power + 0.10 * pow50
+        s.hum60_power = 0.90 * s.hum60_power + 0.10 * pow60
+        s.ref55_power = 0.90 * s.ref55_power + 0.10 * pow55
+
+        let dom_pow = std.f64.max(s.hum50_power, s.hum60_power)
+        let min_grid = std.f64.min(s.hum50_power, s.hum60_power)
+        let other_pow = std.f64.max(min_grid, s.ref55_power)
+        let grid_sep_db = 10.0 * std.f64.log10((dom_pow + 1e-12) / (other_pow + 1e-12))
+
+        let thresh = if s.locked { 4.0 } else { 7.0 }
+        if grid_sep_db > thresh && dom_pow > 1e-9 {
+            let cand: i32 = if s.hum50_power >= s.hum60_power { 50 } else { 60 }
+            if s.active_grid == 0 || s.active_grid == cand {
+                s.active_grid = cand
+                s.persist_count += 1
+                if s.persist_count >= 18 {
+                    s.locked = true
+                }
+            } else {
+                s.persist_count = if s.persist_count > 2 { s.persist_count - 2 } else { 0 }
+            }
+        } else {
+            s.persist_count = if s.persist_count > 1 { s.persist_count - 1 } else { 0 }
+            if s.persist_count == 0 {
+                s.locked = false
+            }
+        }
+
+        let target_conf = if s.locked {
+            std.f64.clamp((grid_sep_db - 4.0) / 4.0, 0.0, 1.0)
+        } else {
+            0.0
+        }
+        s.confidence = 0.80 * s.confidence + 0.20 * target_conf
+    }
+
+    if s.locked && s.active_grid == 50 && s.confidence > 0.01 {
+        let c = s.confidence
+        for i in 0..n {
+            output[i] = (input[i].to_f64() - c * s.est50[i]).to_f32()
+        }
+    } else if s.locked && s.active_grid == 60 && s.confidence > 0.01 {
+        let c = s.confidence
+        for i in 0..n {
+            output[i] = (input[i].to_f64() - c * s.est60[i]).to_f32()
+        }
+    } else {
+        for i in 0..n {
+            output[i] = input[i]
+        }
+    }
+}
+
+priv fn eval_grid(
+    f0: f64,
+    s0: u64,
+    n: u64,
+    input: [f32],
+    mut wc: [f64],
+    mut ws: [f64],
+    dc_tbl: [f64],
+    ds_tbl: [f64],
+    mut est: [f64],
+    mut err: [f64],
+    do_update: bool,
+    step: f64,
+) -> f64 {
+    for i in 0..n {
+        est[i] = 0.0
+    }
+    let sr_f = SR.to_f64()
+    let t0 = s0.to_f64() / sr_f
+
+    // Pass 1: synthesize harmonic estimate using fast unit-circle recurrence (0 trig in inner loop!)
+    for idx in 0..N_HARM {
+        let k = (idx + 1).to_f64()
+        let w_c = wc[idx]
+        let w_s = ws[idx]
+        if w_c == 0.0 && w_s == 0.0 {
+            continue
+        }
+        let ang0 = std.f64.rem_euclid(std.f64.TAU * (f0 * k) * t0, std.f64.TAU)
+        let (s_cur, c_cur) = std.f64.sin_cos(ang0)
+        let dc = dc_tbl[idx]
+        let ds = ds_tbl[idx]
+        for i in 0..n {
+            est[i] += w_c * c_cur + w_s * s_cur
+            let c_next = c_cur * dc - s_cur * ds
+            let s_next = s_cur * dc + c_cur * ds
+            c_cur = c_next
+            s_cur = s_next
+        }
+    }
+
+    // Pass 2: if quiet frame, update LMS weights using exact error = x - est
+    if do_update {
+        for i in 0..n {
+            err[i] = input[i].to_f64() - est[i]
+        }
+        let inv_n2 = 2.0 / n.to_f64()
+        for idx in 0..N_HARM {
+            let k = (idx + 1).to_f64()
+            let ang0 = std.f64.rem_euclid(std.f64.TAU * (f0 * k) * t0, std.f64.TAU)
+            let (s_cur, c_cur) = std.f64.sin_cos(ang0)
+            let dc = dc_tbl[idx]
+            let ds = ds_tbl[idx]
+            let gc_acc: f64 = 0.0
+            let gs_acc: f64 = 0.0
+            for i in 0..n {
+                let e = err[i]
+                gc_acc += e * c_cur
+                gs_acc += e * s_cur
+                let c_next = c_cur * dc - s_cur * ds
+                let s_next = s_cur * dc + c_cur * ds
+                c_cur = c_next
+                s_cur = s_next
+            }
+            wc[idx] = 0.9998 * wc[idx] + step * (gc_acc * inv_n2)
+            ws[idx] = 0.9998 * ws[idx] + step * (gs_acc * inv_n2)
+        }
+    }
+
+    let tone_pow: f64 = 0.0
+    for idx in 0..N_HARM {
+        tone_pow += wc[idx] * wc[idx] + ws[idx] * ws[idx]
+    }
+    0.5 * tone_pow
+}
+
+// ============================================================================
+// 2. StartupDCGuard — Narrowly scoped causal USB-ADC startup near-DC guard
+// ============================================================================
+
+@derive(Copy)
+pub struct StartupDCGuard {
+    priv parseval_denom: f64
+    priv saw_initial_zero: bool
+    priv started_nonzero: bool
+    priv nonzero_frames_seen: u64
+    priv triggered: bool
+    priv suppress_remaining: u64
+}
+
+pub fn StartupDCGuard.new() -> StartupDCGuard {
+    StartupDCGuard {
+        parseval_denom: (N_FFT * HOP).to_f64(),
+        saw_initial_zero: false,
+        started_nonzero: false,
+        nonzero_frames_seen: 0,
+        triggered: false,
+        suppress_remaining: 0,
+    }
+}
+
+pub fn StartupDCGuard.reset(mut s: StartupDCGuard) {
+    s.saw_initial_zero = false
+    s.started_nonzero = false
+    s.nonzero_frames_seen = 0
+    s.triggered = false
+    s.suppress_remaining = 0
+}
+
+/// Inspects 481-bin spectrum in-place. Returns true if neural state should be reset.
+pub fn StartupDCGuard.process_spectrum(mut s: StartupDCGuard, mut spec_re: [f32], mut spec_im: [f32]) -> bool {
+    let sum_mag2: f64 = 0.0
+    for i in 0..N_BINS {
+        let r = spec_re[i].to_f64()
+        let im = spec_im[i].to_f64()
+        sum_mag2 += r * r + im * im
+    }
+    let m0 = spec_re[0].to_f64() * spec_re[0].to_f64() + spec_im[0].to_f64() * spec_im[0].to_f64()
+    let mlast = spec_re[N_BINS - 1].to_f64() * spec_re[N_BINS - 1].to_f64()
+        + spec_im[N_BINS - 1].to_f64() * spec_im[N_BINS - 1].to_f64()
+    let total_parseval = 2.0 * sum_mag2 - m0 - mlast
+
+    if !s.started_nonzero {
+        if total_parseval == 0.0 {
+            s.saw_initial_zero = true
+            return false
+        }
+        s.started_nonzero = true
+    }
+    if !s.saw_initial_zero {
+        return false
+    }
+
+    let reset_neural = false
+    let dc_ratio = m0 / (total_parseval + 1e-12)
+    let rms_dbfs = 10.0 * std.f64.log10(total_parseval / s.parseval_denom + 1e-12)
+
+    if !s.triggered && s.nonzero_frames_seen < 5 {
+        s.nonzero_frames_seen += 1
+        if dc_ratio > 0.55 && rms_dbfs > -40.0 {
+            s.triggered = true
+            s.suppress_remaining = 30
+            reset_neural = true
+        }
+    }
+
+    if s.suppress_remaining > 0 {
+        s.suppress_remaining -= 1
+        let att = (1.0 - std.f64.clamp((dc_ratio - 0.55) / 0.10, 0.0, 1.0)).to_f32()
+        spec_re[0] = spec_re[0] * att
+        spec_im[0] = spec_im[0] * att
+    }
+    reset_neural
+}
+
+// ============================================================================
+// 3. StreamingWola — Exact 960-pt / 480-hop sqrt-Hann WOLA with native
+//    mixed-radix (64 x 15 = 2^6 x 3 x 5) Cooley-Tukey FFT/IFFT in f64!
+//    Zero heap allocations per hop; < 1e-6 parity with np.fft.rfft/irfft.
+// ============================================================================
+
+pub struct StreamingWola {
+    priv win: Vec<f64>
+    priv in_prev: Vec<f64>
+    priv ola_tail: Vec<f64>
+    // Precomputed bit-reversal for 64-pt radix-2 FFT
+    priv bitrev64: Vec<u64>
+    // Precomputed twiddles for 64-pt FFT (forward: -2*pi*k/m)
+    priv tw64_re: Vec<f64>
+    priv tw64_im: Vec<f64>
+    // Precomputed twiddles W_960^(q * p) for q in 0..15, p in 0..64 (size 960)
+    priv tw960_re: Vec<f64>
+    priv tw960_im: Vec<f64>
+    // Precomputed 15-pt DFT matrix (size 15*15 = 225)
+    priv dft15_re: Vec<f64>
+    priv dft15_im: Vec<f64>
+    // Scratch buffers (size 960) -> zero allocations per hop!
+    priv buf_re: Vec<f64>
+    priv buf_im: Vec<f64>
+    priv tmp_re: Vec<f64>
+    priv tmp_im: Vec<f64>
+}
+
+pub fn StreamingWola.new() -> StreamingWola {
+    let win = Vec.with_capacity<f64>(N_FFT)
+    let n_f = N_FFT.to_f64()
+    for i in 0..N_FFT {
+        let h = 0.5 - 0.5 * std.f64.cos(std.f64.TAU * i.to_f64() / n_f)
+        win.push(std.f64.sqrt(std.f64.max(h, 0.0)))
+    }
+
+    // Bit-reversal for N=64 (6 bits)
+    let bitrev64 = Vec.with_capacity<u64>(64)
+    for i in 0..64u64 {
+        let r: u64 = 0
+        let x = i
+        for _ in 0..6u64 {
+            r = (r << 1) | (x & 1)
+            x = x >> 1
+        }
+        bitrev64.push(r)
+    }
+
+    // 64-pt twiddles W_64^k = exp(-i * 2*pi*k / 64) for k=0..31
+    let tw64_re = Vec.with_capacity<f64>(32)
+    let tw64_im = Vec.with_capacity<f64>(32)
+    for k in 0..32u64 {
+        let (s, c) = std.f64.sin_cos(-std.f64.TAU * k.to_f64() / 64.0)
+        tw64_re.push(c)
+        tw64_im.push(s)
+    }
+
+    // Outer twiddles W_960^(q*p) for q in 0..15, p in 0..64
+    let tw960_re = Vec.with_capacity<f64>(N_FFT)
+    let tw960_im = Vec.with_capacity<f64>(N_FFT)
+    for q in 0..15u64 {
+        for p in 0..64u64 {
+            let (s, c) = std.f64.sin_cos(-std.f64.TAU * (q * p).to_f64() / 960.0)
+            tw960_re.push(c)
+            tw960_im.push(s)
+        }
+    }
+
+    // 15-pt DFT matrix W_15^(k*q) for k in 0..15, q in 0..15
+    let dft15_re = Vec.with_capacity<f64>(225)
+    let dft15_im = Vec.with_capacity<f64>(225)
+    for k in 0..15u64 {
+        for q in 0..15u64 {
+            let (s, c) = std.f64.sin_cos(-std.f64.TAU * (k * q).to_f64() / 15.0)
+            dft15_re.push(c)
+            dft15_im.push(s)
+        }
+    }
+
+    StreamingWola {
+        win: win,
+        in_prev: Vec.filled<f64>(HOP, 0.0),
+        ola_tail: Vec.filled<f64>(HOP, 0.0),
+        bitrev64: bitrev64,
+        tw64_re: tw64_re,
+        tw64_im: tw64_im,
+        tw960_re: tw960_re,
+        tw960_im: tw960_im,
+        dft15_re: dft15_re,
+        dft15_im: dft15_im,
+        buf_re: Vec.filled<f64>(N_FFT, 0.0),
+        buf_im: Vec.filled<f64>(N_FFT, 0.0),
+        tmp_re: Vec.filled<f64>(N_FFT, 0.0),
+        tmp_im: Vec.filled<f64>(N_FFT, 0.0),
+    }
+}
+
+pub fn StreamingWola.reset(mut s: StreamingWola) {
+    for i in 0..HOP {
+        s.in_prev[i] = 0.0
+        s.ola_tail[i] = 0.0
+    }
+}
+
+pub fn StreamingWola.zero_ola_tail(mut s: StreamingWola) {
+    for i in 0..HOP {
+        s.ola_tail[i] = 0.0
+    }
+}
+
+/// Analyze 480-sample hop -> 481 complex spectrum bins (spec_re, spec_im).
+pub fn StreamingWola.analyze_hop(mut s: StreamingWola, hop: [f32], mut spec_re: [f32], mut spec_im: [f32]) {
+    for i in 0..HOP {
+        s.buf_re[i] = s.in_prev[i] * s.win[i]
+        s.buf_im[i] = 0.0
+        let h = hop[i].to_f64()
+        s.buf_re[HOP + i] = h * s.win[HOP + i]
+        s.buf_im[HOP + i] = 0.0
+        s.in_prev[i] = h
+    }
+    fft960_forward(
+        mut s.buf_re, mut s.buf_im,
+        mut s.tmp_re, mut s.tmp_im,
+        s.bitrev64, s.tw64_re, s.tw64_im,
+        s.tw960_re, s.tw960_im, s.dft15_re, s.dft15_im,
+    )
+    for k in 0..N_BINS {
+        spec_re[k] = s.buf_re[k].to_f32()
+        spec_im[k] = s.buf_im[k].to_f32()
+    }
+}
+
+/// Synthesize 481 complex spectrum bins -> 480-sample emitted hop (overlap-add).
+pub fn StreamingWola.synthesize_hop(mut s: StreamingWola, spec_re: [f32], spec_im: [f32], mut out_hop: [f32]) {
+    s.buf_re[0] = spec_re[0].to_f64()
+    s.buf_im[0] = -spec_im[0].to_f64()
+    s.buf_re[HOP] = spec_re[HOP].to_f64()
+    s.buf_im[HOP] = -spec_im[HOP].to_f64()
+    for k in 1..HOP {
+        let r = spec_re[k].to_f64()
+        let im = spec_im[k].to_f64()
+        s.buf_re[k] = r
+        s.buf_im[k] = -im
+        s.buf_re[N_FFT - k] = r
+        s.buf_im[N_FFT - k] = im
+    }
+    fft960_forward(
+        mut s.buf_re, mut s.buf_im,
+        mut s.tmp_re, mut s.tmp_im,
+        s.bitrev64, s.tw64_re, s.tw64_im,
+        s.tw960_re, s.tw960_im, s.dft15_re, s.dft15_im,
+    )
+    let inv_n = 1.0 / 960.0
+    for i in 0..HOP {
+        let s_first = s.buf_re[i] * inv_n * s.win[i]
+        let s_second = s.buf_re[HOP + i] * inv_n * s.win[HOP + i]
+        out_hop[i] = (s.ola_tail[i] + s_first).to_f32()
+        s.ola_tail[i] = s_second
+    }
+}
+
+/// Exact 960-point forward complex FFT (960 = 15 x 64 Cooley-Tukey), zero allocations!
+/// Input/output in (re, im), scratch in (tmp_re, tmp_im).
+priv fn fft960_forward(
+    mut re: [f64],
+    mut im: [f64],
+    mut tmp_re: [f64],
+    mut tmp_im: [f64],
+    bitrev64: [u64],
+    tw64_re: [f64],
+    tw64_im: [f64],
+    tw960_re: [f64],
+    tw960_im: [f64],
+    dft15_re: [f64],
+    dft15_im: [f64],
+) {
+    // Step 1: 15 independent 64-point radix-2 FFTs on strided rows x[15*m + q]
+    for q in 0..15u64 {
+        let row_off = q * 64
+        for m in 0..64u64 {
+            let src = 15 * m + q
+            let dst = row_off + bitrev64[m]
+            tmp_re[dst] = re[src]
+            tmp_im[dst] = im[src]
+        }
+        // In-place 64-pt radix-2 butterflies
+        let half: u64 = 1
+        let stride_tw: u64 = 32
+        while half < 64 {
+            let step = half * 2
+            let base: u64 = 0
+            while base < 64 {
+                for j in 0..half {
+                    let tw_idx = j * stride_tw
+                    let wr = tw64_re[tw_idx]
+                    let wi = tw64_im[tw_idx]
+                    let i0 = row_off + base + j
+                    let i1 = i0 + half
+                    let xr = tmp_re[i1]
+                    let xi = tmp_im[i1]
+                    let tr = wr * xr - wi * xi
+                    let ti = wr * xi + wi * xr
+                    tmp_re[i1] = tmp_re[i0] - tr
+                    tmp_im[i1] = tmp_im[i0] - ti
+                    tmp_re[i0] = tmp_re[i0] + tr
+                    tmp_im[i0] = tmp_im[i0] + ti
+                }
+                base += step
+            }
+            half = step
+            stride_tw = stride_tw >> 1
+        }
+        // Multiply by outer twiddle W_960^(q * p)
+        if q > 0 {
+            for p in 0..64u64 {
+                let idx = row_off + p
+                let wr = tw960_re[idx]
+                let wi = tw960_im[idx]
+                let xr = tmp_re[idx]
+                let xi = tmp_im[idx]
+                tmp_re[idx] = wr * xr - wi * xi
+                tmp_im[idx] = wr * xi + wi * xr
+            }
+        }
+    }
+
+    // Step 2: 64 independent 15-point DFTs across q=0..14 -> output at index (p + 64*k)
+    for p in 0..64u64 {
+        for k in 0..15u64 {
+            let d_row = k * 15
+            let acc_r: f64 = 0.0
+            let acc_i: f64 = 0.0
+            for q in 0..15u64 {
+                let wr = dft15_re[d_row + q]
+                let wi = dft15_im[d_row + q]
+                let xr = tmp_re[q * 64 + p]
+                let xi = tmp_im[q * 64 + p]
+                acc_r += wr * xr - wi * xi
+                acc_i += wr * xi + wi * xr
+            }
+            let out_idx = p + 64 * k
+            re[out_idx] = acc_r
+            im[out_idx] = acc_i
+        }
+    }
+}
+
+// ============================================================================
+// 4. Transparent Soft-Knee Limiter (exact identity for |x| <= 0.98)
+// ============================================================================
+
+pub fn soft_limit_hop(mut hop: [f32]) {
+    let n = hop.len()
+    for i in 0..n {
+        let x = hop[i].to_f64()
+        let mag = std.f64.abs(x)
+        if mag > 0.98 {
+            let sign = if x < 0.0 { -1.0 } else { 1.0 }
+            let y = sign * (0.98 + 0.02 * std.f64.tanh((mag - 0.98) / 0.02))
+            hop[i] = y.to_f32()
+        }
+    }
+}

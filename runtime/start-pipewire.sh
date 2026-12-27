@@ -2,10 +2,8 @@
 # Launch PureVox V4 as a real-time PipeWire Virtual Microphone ("PureVox V4 Clean Mic")
 # and set it as the default system microphone.
 #
-# Architecture (zero headphone bleed, 100% deterministic PipeWire routing):
-#   Physical Mic -> pw-cat --record --raw -> PureVox V4 ONNX (1 CPU core, ~0.8 ms/hop)
-#     -> pw-cat --playback --raw --target purevox_v4_bus (Audio/Sink)
-#     -> purevox_v4_bus.monitor -> module-remap-source -> purevox_v4_mic (Audio/Source)
+# Uses the native Blood engine (`purevox-native`, ~0.37 ms/hop 1-core CPU, 0 heap allocs/hop,
+# direct libpulse-simple + ONNX Runtime C API) when available, with automatic Python fallback.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,17 +12,6 @@ APP_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 if [ -f "${HOME}/.config/purevox/env" ]; then
   # shellcheck disable=SC1091
   source "${HOME}/.config/purevox/env"
-fi
-
-PYTHON_BIN="${PUREVOX_PYTHON:-}"
-if [ -z "$PYTHON_BIN" ]; then
-  if [ -x "${APP_ROOT}/.venv/bin/python" ]; then
-    PYTHON_BIN="${APP_ROOT}/.venv/bin/python"
-  elif [ -x "${APP_ROOT}/../.venv/bin/python" ]; then
-    PYTHON_BIN="${APP_ROOT}/../.venv/bin/python"
-  else
-    PYTHON_BIN="python3"
-  fi
 fi
 
 BUS_NAME="purevox_v4_bus"
@@ -43,14 +30,14 @@ if [ -n "$USB_CARD" ]; then
   amixer -c "$USB_CARD" cset numid=6 60 >/dev/null 2>&1 || true
 fi
 
-# 1. Hidden internal bus sink (accepts pw-cat --playback without ever routing to speakers/headphones)
+# 1. Internal bus sink (accepts playback stream without ever routing to headphones/speakers)
 BUS_ID="$(pactl load-module module-null-sink \
   sink_name="${BUS_NAME}" \
   sink_properties='node.description="PureVox V4 Internal Bus" device.class=filter' \
   channel_map=mono \
   rate=48000)"
 
-# 2. Virtual microphone source exposed cleanly to Discord, Chrome, OBS, Superwhisper, etc.
+# 2. Virtual microphone source exposed cleanly to Discord, RustCord, Chrome, OBS, Superwhisper
 MIC_ID="$(pactl load-module module-remap-source \
   master="${BUS_NAME}.monitor" \
   source_name="${MIC_NAME}" \
@@ -60,11 +47,28 @@ MIC_ID="$(pactl load-module module-remap-source \
   rate=48000)"
 
 printf '%s\n%s\n' "$MIC_ID" "$BUS_ID" > "$MODULE_FILE"
-
-# Set PureVox V4 as the default microphone
 pactl set-default-source "${MIC_NAME}" >/dev/null 2>&1 || true
 
+# Background link-guard: blocks screen-share capture or headphone bleed from latching onto purevox_v4_internal_out
+(
+  while true; do
+    pw-link -l 2>/dev/null | awk '
+      /^[^ ]/ { in_src = ($0 == "purevox_v4_internal_out:output_MONO") }
+      in_src && /\|->/ {
+        sub(/^.*\|-> */, "")
+        if ($0 != "" && $0 != "purevox_v4_bus:playback_MONO") print $0
+      }
+    ' | while IFS= read -r dst; do
+      pw-link -d "purevox_v4_internal_out:output_MONO" "$dst" >/dev/null 2>&1 || true
+      echo "[link-guard] Unlinked stray capture/sink '${dst}' from purevox_v4_internal_out:output_MONO"
+    done
+    sleep 2
+  done
+) &
+GUARD_PID=$!
+
 cleanup() {
+  kill "$GUARD_PID" >/dev/null 2>&1 || true
   echo "Stopping PureVox V4 virtual mic (modules ${MIC_ID}, ${BUS_ID})..."
   pactl unload-module "$MIC_ID" >/dev/null 2>&1 || true
   pactl unload-module "$BUS_ID" >/dev/null 2>&1 || true
@@ -72,7 +76,29 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-EXTRA_ARGS=(--input-mic "${PUREVOX_INPUT_MIC:-auto}")
+resolve_hw_mic() {
+  local pref="${1:-auto}"
+  local hw
+  hw="$(pactl list short sources 2>/dev/null | awk '{print $2}' | grep -vE '\.monitor$|easyeffects|purevox' || true)"
+  if [ -n "$pref" ] && [ "$pref" != "auto" ]; then
+    local match
+    match="$(printf '%s\n' "$hw" | grep -iF "$pref" | head -n1 || true)"
+    if [ -n "$match" ]; then
+      printf '%s' "$match"
+      return 0
+    fi
+  fi
+  for kw in OmniVision Apple USB usb alsa_input; do
+    local m
+    m="$(printf '%s\n' "$hw" | grep -F "$kw" | head -n1 || true)"
+    if [ -n "$m" ]; then
+      printf '%s' "$m"
+      return 0
+    fi
+  done
+  printf '%s' "$(printf '%s\n' "$hw" | head -n1)"
+}
+
 VOICEPRINT_ARG=""
 if [ $# -ge 1 ] && [ -n "$1" ]; then
   VOICEPRINT_ARG="$1"
@@ -80,9 +106,30 @@ elif [ "${PUREVOX_MODE:-blind}" = "enrolled" ] && [ -f "${PUREVOX_VOICEPRINT:-${
   VOICEPRINT_ARG="${PUREVOX_VOICEPRINT:-${HOME}/.config/purevox/voiceprint.npy}"
 fi
 
-if [ -n "$VOICEPRINT_ARG" ]; then
-  EXTRA_ARGS+=(--voiceprint "$VOICEPRINT_ARG")
+# Prefer native Blood engine (~0.37 ms/hop, 0 heap allocs/hop, zero Python!)
+if [ -x "${SCRIPT_DIR}/purevox-native" ]; then
+  HW_MIC="$(resolve_hw_mic "${PUREVOX_INPUT_MIC:-auto}")"
+  if [ -n "$VOICEPRINT_ARG" ]; then
+    MODEL_PATH="${APP_ROOT}/models/voxpure_v4_enrolled_step.onnx"
+    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=enrolled)"
+    exec "${SCRIPT_DIR}/purevox-native" --live --model "$MODEL_PATH" --voiceprint "$VOICEPRINT_ARG" --input-mic "$HW_MIC" --virtual-sink "${BUS_NAME}"
+  else
+    MODEL_PATH="${APP_ROOT}/models/voxpure_v4_blind_step.onnx"
+    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=blind)"
+    exec "${SCRIPT_DIR}/purevox-native" --live --model "$MODEL_PATH" --input-mic "$HW_MIC" --virtual-sink "${BUS_NAME}"
+  fi
 fi
 
-echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (mode=${VOICEPRINT_ARG:+enrolled}${VOICEPRINT_ARG:-blind})"
+# Fallback to Python runtime if purevox-native is not built
+PYTHON_BIN="${PUREVOX_PYTHON:-}"
+if [ -z "$PYTHON_BIN" ]; then
+  if [ -x "${APP_ROOT}/.venv/bin/python" ]; then
+    PYTHON_BIN="${APP_ROOT}/.venv/bin/python"
+  else
+    PYTHON_BIN="python3"
+  fi
+fi
+EXTRA_ARGS=(--input-mic "${PUREVOX_INPUT_MIC:-auto}")
+[ -n "$VOICEPRINT_ARG" ] && EXTRA_ARGS+=(--voiceprint "$VOICEPRINT_ARG")
+echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=python, mode=${VOICEPRINT_ARG:+enrolled}${VOICEPRINT_ARG:-blind})"
 exec "$PYTHON_BIN" "${SCRIPT_DIR}/voxpure_mic.py" --live --virtual-sink "${BUS_NAME}" "${EXTRA_ARGS[@]}"
