@@ -37,6 +37,12 @@ uint64_t pv_now_ns(void) {
 }
 
 uint64_t pv_pa_open_rec(const char *device) {
+    /* HARD SAFETY GUARD: never allow empty/default or self-loop capture on purevox_v4_mic! */
+    if (!device || device[0] == '\0' || strstr(device, "purevox") != NULL) {
+        fprintf(stderr, "[purevox-pa] refusing invalid/self-loop capture device: '%s'\n",
+                device ? device : "(null)");
+        return 0;
+    }
     /* Pin stream so WirePlumber NEVER moves or restores it to another source/sink */
     setenv("PULSE_PROP", "media.role=filter node.dont-move=true node.dont-fallback=true state.restore-target=false", 1);
 
@@ -53,12 +59,11 @@ uint64_t pv_pa_open_rec(const char *device) {
     attr.fragsize = 480 * sizeof(float); /* 10 ms exact hop */
 
     int err = 0;
-    const char *dev = (device && device[0] != '\0') ? device : NULL;
     pa_simple *s = pa_simple_new(
-        NULL, "purevox_v4_internal_in", PA_STREAM_RECORD, dev,
+        NULL, "purevox_v4_internal_in", PA_STREAM_RECORD, device,
         "purevox_v4_internal_in", &ss, NULL, &attr, &err);
     if (!s) {
-        fprintf(stderr, "[purevox-pa] rec open failed (%s): %s\n", dev ? dev : "default", pa_strerror(err));
+        fprintf(stderr, "[purevox-pa] rec open failed (%s): %s\n", device, pa_strerror(err));
         return 0;
     }
     return (uint64_t)(uintptr_t)s;

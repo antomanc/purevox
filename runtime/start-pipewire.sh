@@ -93,6 +93,7 @@ trap cleanup EXIT INT TERM
 
 resolve_hw_mic() {
   local pref="${1:-auto}"
+  local strict="${2:-0}"
   local hw
   hw="$(pactl list short sources 2>/dev/null | awk '{print $2}' | grep -vE '\.monitor$|easyeffects|purevox' || true)"
   if [ -n "$pref" ] && [ "$pref" != "auto" ]; then
@@ -101,6 +102,9 @@ resolve_hw_mic() {
     if [ -n "$match" ]; then
       printf '%s' "$match"
       return 0
+    fi
+    if [ "$strict" = "1" ]; then
+      return 1
     fi
   fi
   for kw in OmniVision Apple USB usb alsa_input; do
@@ -114,6 +118,32 @@ resolve_hw_mic() {
   printf '%s' "$(printf '%s\n' "$hw" | head -n1)"
 }
 
+wait_for_hw_mic() {
+  local pref="${1:-auto}"
+  local mic=""
+  # First wait up to 10s for the explicitly preferred USB mic to finish WirePlumber boot enumeration
+  if [ -n "$pref" ] && [ "$pref" != "auto" ]; then
+    for _ in $(seq 1 20); do
+      mic="$(resolve_hw_mic "$pref" 1 || true)"
+      if [ -n "$mic" ]; then
+        printf '%s' "$mic"
+        return 0
+      fi
+      sleep 0.5
+    done
+  fi
+  # Otherwise wait up to 20s for ANY real physical hardware microphone (never return empty!)
+  for _ in $(seq 1 40); do
+    mic="$(resolve_hw_mic "$pref" 0 || true)"
+    if [ -n "$mic" ]; then
+      printf '%s' "$mic"
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
 VOICEPRINT_ARG=""
 if [ $# -ge 1 ] && [ -n "$1" ]; then
   VOICEPRINT_ARG="$1"
@@ -121,16 +151,27 @@ elif [ "${PUREVOX_MODE:-blind}" = "enrolled" ] && [ -f "${PUREVOX_VOICEPRINT:-${
   VOICEPRINT_ARG="${PUREVOX_VOICEPRINT:-${HOME}/.config/purevox/voiceprint.npy}"
 fi
 
+# Wait for real hardware mic before starting (prevents boot race / self-loop on purevox_v4_mic!)
+HW_MIC="$(wait_for_hw_mic "${PUREVOX_INPUT_MIC:-auto}")" || {
+  echo "ERROR: No physical hardware microphone appeared after 30s; exiting so systemd retries." >&2
+  exit 1
+}
+
+# Re-apply Apple USB-C non-clipping hardware gain now that USB audio is guaranteed enumerated
+USB_CARD="$(aplay -l 2>/dev/null | grep -i "USB-C" | head -n1 | sed -E 's/card ([0-9]+):.*/\1/' || true)"
+if [ -n "$USB_CARD" ]; then
+  amixer -c "$USB_CARD" cset numid=6 60 >/dev/null 2>&1 || true
+fi
+
 # Prefer native Blood engine (~0.37 ms/hop, 0 heap allocs/hop, zero Python!)
 if [ -x "${SCRIPT_DIR}/purevox-native" ]; then
-  HW_MIC="$(resolve_hw_mic "${PUREVOX_INPUT_MIC:-auto}")"
   if [ -n "$VOICEPRINT_ARG" ]; then
     MODEL_PATH="${APP_ROOT}/models/voxpure_v4_enrolled_step.onnx"
-    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=enrolled)"
+    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=enrolled, hw=${HW_MIC})"
     exec "${SCRIPT_DIR}/purevox-native" --live --model "$MODEL_PATH" --voiceprint "$VOICEPRINT_ARG" --input-mic "$HW_MIC" --virtual-sink "${BUS_NAME}"
   else
     MODEL_PATH="${APP_ROOT}/models/voxpure_v4_blind_step.onnx"
-    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=blind)"
+    echo "Active PipeWire Default Mic: 'PureVox V4 Clean Mic' (engine=blood-native, mode=blind, hw=${HW_MIC})"
     exec "${SCRIPT_DIR}/purevox-native" --live --model "$MODEL_PATH" --input-mic "$HW_MIC" --virtual-sink "${BUS_NAME}"
   fi
 fi
